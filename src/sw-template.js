@@ -11,7 +11,12 @@ self.addEventListener('install', (e) => {
 
 self.addEventListener('activate', (e) => {
   e.waitUntil(
-    caches.keys().then((keys) => Promise.all(keys.filter((k) => k.startsWith('be3d-') && k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()),
+    // keep the newest previous cache so pages still running the old build can lazy-load their chunks
+    caches.keys().then((keys) => {
+      const stamp = (k) => parseInt(k.split('-').pop(), 36) || 0;
+      const old = keys.filter((k) => k.startsWith('be3d-') && k !== CACHE).sort((a, b) => stamp(b) - stamp(a));
+      return Promise.all(old.slice(1).map((k) => caches.delete(k)));
+    }).then(() => self.clients.claim()),
   );
 });
 
@@ -23,7 +28,8 @@ self.addEventListener('fetch', (e) => {
   if (req.mode === 'navigate') {
     // network first for the page so updates arrive; fall back to the cached shell offline
     e.respondWith(
-      fetch(req).then((res) => {
+      fetch(req.url, { cache: 'no-store', credentials: 'same-origin' }).then((res) => {
+        if (!res.ok) throw new Error('bad status');
         const copy = res.clone();
         caches.open(CACHE).then((c) => c.put('./index.html', copy)).catch(() => {});
         return res;

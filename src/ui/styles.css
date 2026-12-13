@@ -236,3 +236,4 @@ button.pd-item { cursor: pointer; padding: 4px 8px; font-size: 12px; }
 .mcard-pos { white-space: nowrap; }
 .pdiag.compact .pd-item, .pitch-sel .pdiag.compact .pd-item { font-size: 10px; padding: 2px 5px; }
 .pdiag.compact .pd-sub { font-size: 9px; }
+.update-banner { position: fixed; left: 50%; bottom: calc(12px + var(--safe-b)); transform: translateX(-50%); z-index: 200; display: flex; gap: 8px; align-items: center; background: rgba(10,16,32,.96); border: 1px solid var(--gold); border-radius: 12px; padding: 8px 12px; font-size: 14px; box-shadow: 0 6px 24px rgba(0,0,0,.5); white-space: nowrap; }

@@ -1,8 +1,39 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { lazy as reactLazy, Suspense, useEffect, useState, type ComponentType } from 'react';
 import { GameProvider, useGame } from './store';
 import { Toasts } from './common';
 import { TitleScreen } from './screens/Title';
 import { HomeScreen } from './screens/Home';
+
+/** Lazy screen loader; if a chunk of an older build is gone after an update, reload once to get the new build. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function lazy<T extends ComponentType<any>>(load: () => Promise<{ default: T }>) {
+  return reactLazy(() => load().then((m) => { sessionStorage.removeItem('be3d-chunk-reload'); return m; }).catch((err) => {
+    if (!sessionStorage.getItem('be3d-chunk-reload')) {
+      sessionStorage.setItem('be3d-chunk-reload', '1');
+      window.dispatchEvent(new Event('pagehide'));
+      setTimeout(() => location.reload(), 300);
+      return new Promise<{ default: T }>(() => {});
+    }
+    throw err;
+  }));
+}
+
+function UpdateBanner() {
+  const [show, setShow] = useState(false);
+  useEffect(() => {
+    const on = () => setShow(true);
+    window.addEventListener('be3d-update', on);
+    return () => window.removeEventListener('be3d-update', on);
+  }, []);
+  if (!show) return null;
+  return (
+    <div className="update-banner" role="status" data-testid="update-banner">
+      <span>新しいバージョンが届きました</span>
+      <button className="btn small gold" onClick={() => { window.dispatchEvent(new Event('pagehide')); setTimeout(() => location.reload(), 300); }}>更新して再起動</button>
+      <button className="btn small ghost" onClick={() => setShow(false)}>あとで</button>
+    </div>
+  );
+}
 
 const ExhibitionScreen = lazy(() => import('./screens/Exhibition').then((m) => ({ default: m.ExhibitionScreen })));
 const SeasonScreen = lazy(() => import('./screens/Season').then((m) => ({ default: m.SeasonScreen })));
@@ -54,6 +85,7 @@ export function App() {
       <div className="app">
         <Router />
         <Toasts />
+        <UpdateBanner />
       </div>
     </GameProvider>
   );

@@ -32,6 +32,7 @@ export function TitleScreen() {
         <div className="title-hero">
           <div className="logo-big">BASEBALL<br />EVOLUTION 3D</div>
           <div className="logo-sub">次世代リアル3D野球</div>
+          <div className="muted small-t" style={{ marginTop: 6 }} data-testid="app-version">Ver {(window as unknown as { __BE3D_VERSION__?: string }).__BE3D_VERSION__}</div>
         </div>
         <div style={{ maxWidth: 560, margin: '0 auto' }}>
           <div className="panel">

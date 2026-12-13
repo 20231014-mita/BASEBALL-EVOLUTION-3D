@@ -3,7 +3,14 @@ import react from '@vitejs/plugin-react';
 import { readdirSync, statSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 
+import { execSync } from 'node:child_process';
+
 const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as { version: string };
+
+function buildId(): string {
+  const sha = process.env.GITHUB_SHA || (() => { try { return execSync('git rev-parse HEAD').toString().trim(); } catch { return 'local'; } })();
+  return sha.slice(0, 7);
+}
 
 /** Emits sw.js with a precache list of every built file so the game works fully offline after the first visit. */
 function serviceWorker(): Plugin {
@@ -33,7 +40,7 @@ function serviceWorker(): Plugin {
 export default defineConfig({
   base: './',
   plugins: [react(), serviceWorker()],
-  define: { __APP_VERSION__: JSON.stringify(pkg.version) },
+  define: { __APP_VERSION__: JSON.stringify(pkg.version), __APP_BUILD__: JSON.stringify(`${buildId()} ${new Date().toISOString().slice(0, 10)}`) },
   build: {
     target: 'es2020',
     chunkSizeWarningLimit: 1200,
