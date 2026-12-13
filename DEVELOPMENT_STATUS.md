@@ -61,9 +61,9 @@
 | 種類 | 結果 | 実行環境 |
 | --- | --- | --- |
 | typecheck（tsc） | 合格 | ローカル / CI |
-| ユニット（Vitest） | 65 件合格 | ローカル（CI は 4ded343 時点で 46 件合格） |
+| ユニット（Vitest） | 65 件合格 | ローカル / CI（0915fbb） |
 | E2E Chromium（デスクトップ・Pixel 7） | 合格（app 11, cross 10, mobile 1, stadiums 4, features 2） | ローカル（SwiftShader のソフトウェア描画） |
-| E2E WebKit（Safari / iPhone 13 / iPad Pro 11）・Firefox | 合格（4ded343 で 44 件） | GitHub Actions |
+| E2E 全ブラウザ（Chromium・WebKit〔Safari / iPhone 13 / iPad Pro 11〕・Firefox） | 50 件合格（0915fbb） | GitHub Actions |
 | 依存関係の脆弱性（npm audit） | 0 件 | ローカル / CI |
 | ライセンス | MIT / Apache-2.0 / ISC / BSD-3-Clause / MPL-2.0（lightningcss：ビルド時のみ使用、配布物に含まれない） | ローカル |
 | 秘密情報 | 履歴を含め検出なし（`.env` は公開URLのみ） | ローカル |
@@ -73,6 +73,6 @@
 
 ## 次に実行する作業
 
-1. `main` ブランチを本番として作成し、デプロイを確認
+1. `main` ブランチを本番として作成（利用者の確認待ち。現在は main が無いため本番も開発ブランチからビルド。Ver 1.2.0 は公開済み）
 2. 未着手の PHASE 3 項目（選手育成2.0、球団経営、高校野球、エディター、選手名鑑・殿堂、リプレイ保存、実況）
 3. 実機での確認（特に iPhone Safari のタッチ操作と画質「自動」）
