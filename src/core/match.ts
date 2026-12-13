@@ -216,7 +216,17 @@ export class Match {
     return 'ball';
   }
 
-  strike(kind: 'called' | 'swinging' | 'foul' | 'buntfoul'): 'strikeout' | 'strike' | 'foul' {
+  /** Is the batter allowed to run on an uncaught third strike? (1B unoccupied, or two outs) */
+  canRunOnDroppedThird(): boolean {
+    return !this.s.bases[0] || this.s.outs === 2;
+  }
+
+  /**
+   * @param drop for a third strike the catcher did not hold: `safe` = the batter reached first
+   * (振り逃げ). Ignored unless the batter may run (see canRunOnDroppedThird) or for bunt fouls.
+   * The pitcher is still credited with the strikeout either way.
+   */
+  strike(kind: 'called' | 'swinging' | 'foul' | 'buntfoul', drop?: { safe: boolean }): 'strikeout' | 'strike' | 'foul' | 'droppedthird' {
     if (kind === 'foul') {
       if (this.s.strikes < 2) this.s.strikes++;
       return 'foul';
@@ -227,12 +237,43 @@ export class Match {
       const bs = this.batStat(b.id);
       bs.PA++; bs.AB++; bs.SO++;
       this.pitStat().SO++;
-      this.addLog(`${b.name} ${kind === 'called' ? '見逃し三振' : kind === 'buntfoul' ? 'スリーバント失敗' : '空振り三振'}`);
+      const label = kind === 'called' ? '見逃し三振' : kind === 'buntfoul' ? 'スリーバント失敗' : '空振り三振';
+      if (drop && kind !== 'buntfoul' && this.canRunOnDroppedThird()) {
+        if (drop.safe) {
+          // batter becomes a runner; forced runners advance
+          const nb = [...this.s.bases];
+          const runs: string[] = [];
+          if (nb[0]) {
+            if (nb[1]) {
+              if (nb[2]) runs.push(nb[2]);
+              nb[2] = nb[1];
+            }
+            nb[1] = nb[0];
+          }
+          nb[0] = b.id;
+          this.s.bases = nb;
+          this.s.resp[b.id] = this.def.pitcherId;
+          this.addLog(`${b.name} ${label}　振り逃げで出塁${runs.length ? '（押し出し）' : ''}`);
+          this.scoreRuns(runs, true);
+          this.nextBatter();
+          return 'droppedthird';
+        }
+        this.addLog(`${b.name} ${label}（振り逃げ　一塁アウト）`);
+      } else {
+        this.addLog(`${b.name} ${label}`);
+      }
       this.recordOut(1);
       this.nextBatter();
       return 'strikeout';
     }
     return 'strike';
+  }
+
+  /** Balk: every runner advances one base; the count is unchanged. */
+  balk() {
+    if (!this.s.bases.some(Boolean)) return false;
+    this.advanceAll('ボーク');
+    return true;
   }
 
   hbp() {
@@ -398,7 +439,7 @@ export class Match {
     }
   }
 
-  /** Wild pitch / passed ball: all runners advance one base */
+  /** Wild pitch / passed ball / balk: all runners advance one base (a passed-ball run is unearned) */
   advanceAll(reason: string) {
     const nb: (string | null)[] = [null, null, null];
     const runs: string[] = [];
@@ -409,7 +450,7 @@ export class Match {
     }
     this.s.bases = nb;
     this.addLog(reason);
-    this.scoreRuns(runs, reason.includes('暴投'));
+    this.scoreRuns(runs, !reason.includes('捕逸'));
   }
 
   // ---------------- inning flow ----------------

@@ -178,8 +178,8 @@ export class GameAudio {
       speechSynthesis.speak(u);
     } catch { /* ignore */ }
   }
-  umpire(call: 'strike' | 'ball' | 'out' | 'safe' | 'foul' | 'playball' | 'k') {
-    const text = { strike: 'ストライーク', ball: 'ボール', out: 'アウト', safe: 'セーフ', foul: 'ファウルボール', playball: 'プレイボール', k: 'ストライク、バッターアウト' }[call];
+  umpire(call: 'strike' | 'ball' | 'out' | 'safe' | 'foul' | 'playball' | 'k' | 'balk') {
+    const text = { strike: 'ストライーク', ball: 'ボール', out: 'アウト', safe: 'セーフ', foul: 'ファウルボール', playball: 'プレイボール', k: 'ストライク、バッターアウト', balk: 'ボーク' }[call];
     if (call === 'ball') return; // umpires don't shout balls
     this.speak(text, { rate: 1.3, pitch: 0.7, force: true });
   }

@@ -145,9 +145,10 @@ export function MatchScreen({ state, title, allowSuspend = true, allowQuit = tru
       if (extra.stealResult) {
         await v.animateThrowTo(extra.stealResult.from + 1, extra.stealResult.safe);
       }
-      if (extra.text.includes('ワイルド') || extra.text.includes('パスボール')) setSubtitle(extra.text.trim());
+      if (extra.text.includes('ワイルド') || extra.text.includes('パスボール') || extra.text.includes('振り逃げ')) setSubtitle(extra.text.trim());
+      if (extra.text.includes('振り逃げ！')) { label = '振り逃げ！'; await v.animateThrowTo(1, true); }
       if (fastRef.current) return;
-      if (label === '三振！' || label === 'フォアボール' || label === 'デッドボール' || label === 'スリーバント失敗') await showBanner(label, 900);
+      if (label === '三振！' || label === '振り逃げ！' || label === 'フォアボール' || label === 'デッドボール' || label === 'スリーバント失敗') await showBanner(label, 900);
       else { setBanner({ text: label, small: true }); await sleep(label === 'ボール' ? 450 : 650); setBanner(null); }
       void s;
     },
@@ -171,6 +172,11 @@ export function MatchScreen({ state, title, allowSuspend = true, allowQuit = tru
         await showBanner(`${o.runs.length}点`, 800);
       } else await sleep(300);
       v.setCamera(v.baseCam === 'tv' ? 'tv' : humanPitchingNow() ? (settingsRef.current.camera === 'tv' ? 'tv' : 'catcher') : 'catcher');
+    },
+    async note(_mt, text) {
+      setSubtitle(text);
+      if (text.startsWith('ボーク')) audio.umpire('balk');
+      if (!fastRef.current) await showBanner(text.split(' ')[0], 900);
     },
     async pickoff(_mt, base, out) {
       await viewRef.current!.animateThrowTo(base, !out);

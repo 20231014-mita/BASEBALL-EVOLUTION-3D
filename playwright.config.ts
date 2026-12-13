@@ -14,16 +14,16 @@ export default defineConfig({
     baseURL: 'http://localhost:4173/',
     trace: 'off',
     screenshot: 'only-on-failure',
-    launchOptions: { args: gl },
   },
+  // the GL flags are Chromium-only (WebKit refuses unknown options), so they are set per project
   projects: [
     { name: 'desktop-chromium', use: { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 720 }, launchOptions: { args: gl } }, testIgnore: /mobile\.spec\.ts/ },
     { name: 'mobile-chromium', use: { ...devices['Pixel 7'], launchOptions: { args: gl } }, testMatch: /(mobile|cross)\.spec\.ts/ },
     // WebKit (Safari engine) and Firefox: installed and run in CI (PW_ALL_BROWSERS=1)
     ...(process.env.PW_ALL_BROWSERS ? [
-      { name: 'desktop-webkit', use: { ...devices['Desktop Safari'], viewport: { width: 1280, height: 720 } }, testMatch: /cross\.spec\.ts/ },
-      { name: 'iphone-webkit', use: { ...devices['iPhone 13'] }, testMatch: /(mobile|cross)\.spec\.ts/ },
-      { name: 'ipad-webkit', use: { ...devices['iPad Pro 11'] }, testMatch: /(mobile|cross)\.spec\.ts/ },
+      { name: 'desktop-webkit', use: { ...devices['Desktop Safari'], viewport: { width: 1280, height: 720 }, launchOptions: {} }, testMatch: /cross\.spec\.ts/ },
+      { name: 'iphone-webkit', use: { ...devices['iPhone 13'], launchOptions: {} }, testMatch: /(mobile|cross)\.spec\.ts/ },
+      { name: 'ipad-webkit', use: { ...devices['iPad Pro 11'], launchOptions: {} }, testMatch: /(mobile|cross)\.spec\.ts/ },
       { name: 'desktop-firefox', use: { ...devices['Desktop Firefox'], viewport: { width: 1280, height: 720 } }, testMatch: /cross\.spec\.ts/ },
     ] : []),
   ],

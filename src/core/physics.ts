@@ -18,6 +18,8 @@ export interface FlightResult {
   fenceT?: number;
   foul: boolean; // final ruling for un-fielded ball (fair/foul)
   outOfPlay: boolean; // left the playing area (stands)
+  /** Fair ball that touched the ground and then bounced over the fence (エンタイトルツーベース). */
+  groundRuleDouble?: boolean;
   apexY: number;
   endT: number;
 }
@@ -121,6 +123,12 @@ export function simulateBattedBall(
             if (pp.y < (horizDist(pp) - fd) * 0.45 + stadium.fenceHeight) break;
           }
           return { samples, landing: { t: tt, x: pp.x, z: pp.z }, homeRun, hitFence, fenceT, foul: false, outOfPlay: true, apexY, endT: tt };
+        }
+        if (landing && p.y > stadium.fenceHeight) {
+          // bounced in fair territory, then cleared the fence: dead ball, two bases
+          fenceT = t;
+          samples.push({ t, ...p });
+          return { samples, landing, homeRun: false, hitFence, fenceT, foul: false, outOfPlay: true, groundRuleDouble: true, apexY, endT: t };
         }
         if (!hitFence) { hitFence = true; fenceT = t; }
         // bounce off the wall: reflect radial component

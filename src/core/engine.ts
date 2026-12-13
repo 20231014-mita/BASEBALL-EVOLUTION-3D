@@ -59,6 +59,28 @@ function diffFor(m: Match, side: Side): Difficulty {
   return 3;
 }
 
+/** Chance per pitch with runners on that the pitcher commits a balk. */
+export function balkRate(m: Match): number {
+  const control = m.pitcher.pit?.control ?? 50;
+  return Math.min(0.002, Math.max(0.0002, 0.0004 + (60 - control) * 0.00002));
+}
+
+/**
+ * Uncaught third strike. Pitches in the dirt (or ones that already got away) are often not held
+ * cleanly; the batter then races the catcher's throw to first.
+ */
+export function droppedThird(m: Match, c: { x: number; y: number }, wild: boolean, rng: Match['rng']): { dropped: boolean; safe: boolean } {
+  const catcherId = Object.entries(m.def.pos).find(([id, pos]) => pos === 'C' && m.isActive(m.def, id))?.[0];
+  const catching = catcherId ? m.p(catcherId).bat.catching : 50;
+  const inDirt = c.y <= 0.18;
+  const pDrop = wild ? 1 : inDirt ? Math.max(0.08, 0.5 - catching * 0.004) : 0.004;
+  if (!rng.chance(pDrop)) return { dropped: false, safe: false };
+  const speed = m.batter.bat.speed;
+  const arm = catcherId ? m.p(catcherId).bat.arm : 50;
+  const pSafe = (wild ? 0.6 : 0.12) + (speed - 50) * 0.006 - (arm - 50) * 0.003;
+  return { dropped: true, safe: rng.chance(Math.min(0.95, Math.max(0.03, pSafe))) };
+}
+
 export interface StepResult { halfEnded: boolean; over: boolean; text: string }
 
 /** Plays exactly one pitch (or a pre-pitch event like a pickoff / intentional walk). */
@@ -113,6 +135,15 @@ export async function playStep(m: Match, pr: Presenter): Promise<StepResult> {
     return { halfEnded: he, over: s.over, text: out ? '牽制アウト' : '牽制' };
   }
 
+  // --- balk (rare; more likely for pitchers with poor control) ---
+  if (s.bases.some(Boolean) && rng.chance(balkRate(m))) {
+    m.balk();
+    if (pr.note) await pr.note(m, 'ボーク！ 走者は1つずつ進塁');
+    m.sync();
+    const he = m.checkHalfEnd();
+    return { halfEnded: he, over: s.over, text: 'ボーク' };
+  }
+
   // --- offense pre-pitch ---
   let tactic: HumanOffenseInput = { kind: 'normal' };
   if (m.off.control === 'cpu' && !humanBatting(m)) {
@@ -162,8 +193,14 @@ export async function playStep(m: Match, pr: Presenter): Promise<StepResult> {
     }
     case 'called':
     case 'swinging': {
-      const r = m.strike(res.call);
-      text = r === 'strikeout' ? (res.call === 'called' ? '見逃し三振' : '空振り三振') : 'ストライク';
+      let drop: { safe: boolean } | undefined;
+      if (isK && m.canRunOnDroppedThird()) {
+        const d = droppedThird(m, traj.cross, !!res.wild, rng);
+        if (d.dropped) drop = { safe: d.safe };
+      }
+      const r = m.strike(res.call, drop);
+      const kText = res.call === 'called' ? '見逃し三振' : '空振り三振';
+      text = r === 'droppedthird' ? `${kText}…振り逃げ！` : r === 'strikeout' ? (drop ? `${kText}（振り逃げ失敗）` : kText) : 'ストライク';
       break;
     }
     case 'foul':

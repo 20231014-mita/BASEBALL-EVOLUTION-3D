@@ -51,6 +51,8 @@ export interface PlayOutcome {
   outPlayers: string[];
 }
 
+const INFIELDERS: FieldPos[] = ['P', 'C', '1B', '2B', '3B', 'SS'];
+
 export interface Defender { pos: FieldPos; player: Player; spot: Vec3 }
 
 export interface PlayDeciders {
@@ -220,11 +222,30 @@ export async function resolvePlay(inp: PlayInput): Promise<PlayOutcome> {
     const catchAnim: AnimName = spectacular ? (bestCatch.pt.y > 2.0 ? 'jump' : 'dive') : 'catch';
     moveFielder(bestCatch.pos, reaction(d.player, d.pos), bestCatch.t, bestCatch.pt, 'run', catchAnim);
     tl.landing = flight.landing ? { x: flight.landing.x, z: flight.landing.z, t: flight.landing.t } : undefined;
+    // インフィールドフライ: fair pop-up an infielder can catch with ordinary effort, runners on 1B and 2B,
+    // fewer than two outs → the batter is out whether or not the ball is caught.
+    const infieldFly = !isFoulContact && !flight.foul && (hitType === 'PU' || hitType === 'FB') && routine
+      && INFIELDERS.includes(bestCatch.pos) && !!inp.runners[0] && !!inp.runners[1] && inp.outs < 2
+      && horizDist(bestCatch.pt) < 45;
+    if (infieldFly) tl.events.push({ t: Math.min(1.0, bestCatch.t * 0.5), type: 'field', text: 'インフィールドフライ' });
+    if (infieldFly && !caught) {
+      // dropped: batter still out, ball is live but runners are not forced; they hold
+      tl.ball = trimSamples(flight.samples, bestCatch.t + 0.3);
+      tl.events.push({ t: bestCatch.t, type: 'drop', text: '落球' });
+      tl.events.push({ t: bestCatch.t + 0.2, type: 'out', playerId: inp.batter.id });
+      tl.duration = bestCatch.t + 1.6;
+      return {
+        timeline: tl, outs: 1, runs: [], bases: inp.runners.map((r) => r?.id ?? null), result: 'out', hitType, fielder: bestCatch.pos, rbi: 0, earned: true,
+        description: 'インフィールドフライ（落球）　打者アウト', caught: false, outPlayers: [inp.batter.id],
+      };
+    }
     if (caught) {
       tl.ball = trimSamples(flight.samples, bestCatch.t);
       tl.events.push({ t: bestCatch.t, type: 'catch', text: spectacular ? (catchAnim === 'jump' ? 'ジャンピングキャッチ！' : 'ダイビングキャッチ！') : undefined, playerId: d.player.id });
       // runners: hold near base before catch, then tag-up decisions
-      return await afterCatch(inp, tl, d, bestCatch, hitType, flight, isFoulContact, ftrack, moveFielder);
+      const o = await afterCatch(inp, tl, d, bestCatch, hitType, flight, isFoulContact, ftrack, moveFielder);
+      if (infieldFly) o.description = `インフィールドフライ　${o.description}`;
+      return o;
     }
     // dropped
     if (isFoulContact) {
@@ -234,6 +255,7 @@ export async function resolvePlay(inp: PlayInput): Promise<PlayOutcome> {
       return foulOutcome(tl, inp, hitType);
     }
     tl.events.push({ t: bestCatch.t, type: routine ? 'error' : 'drop', text: routine ? 'エラー！' : undefined });
+    if (flight.groundRuleDouble) return groundRuleDouble(inp, tl, flight, hitType);
     // ball drops: continue as ball on ground
     return await groundPhase(inp, tl, flight, hitType, def, ftrack, moveFielder, fielderPosAt, routine ? bestCatch.pos : undefined, bestCatch.t + 0.6, bestCatch.pos);
   }
@@ -245,7 +267,41 @@ export async function resolvePlay(inp: PlayInput): Promise<PlayOutcome> {
     return foulOutcome(tl, inp, hitType);
   }
   void runnersPresent; void twoOuts;
+  if (flight.groundRuleDouble) {
+    const land = flight.landing!;
+    for (const pos of ['LF', 'CF', 'RF'] as FieldPos[]) {
+      const sp = def.get(pos)!.spot;
+      moveFielder(pos, 0.3, Math.max(1, flight.endT), { x: sp.x + (land.x - sp.x) * 0.5, z: sp.z + (land.z - sp.z) * 0.5 }, 'run', 'idle');
+    }
+    return groundRuleDouble(inp, tl, flight, hitType);
+  }
   return await groundPhase(inp, tl, flight, hitType, def, ftrack, moveFielder, fielderPosAt, undefined, 0, undefined);
+}
+
+/** エンタイトルツーベース: dead ball; batter and every runner are awarded two bases. */
+function groundRuleDouble(inp: PlayInput, tl: Timeline, flight: FlightResult, hitType: HitType): PlayOutcome {
+  tl.ball = flight.samples;
+  const deadT = flight.fenceT ?? flight.endT;
+  tl.events.push({ t: deadT, type: 'wall', text: 'エンタイトルツーベース' });
+  const runs: string[] = [];
+  const bases: (string | null)[] = [null, null, null];
+  const runners: RunnerState[] = [];
+  const all: { p: Player; b: number }[] = [];
+  for (let b = 3; b >= 1; b--) if (inp.runners[b - 1]) all.push({ p: inp.runners[b - 1]!, b });
+  all.push({ p: inp.batter, b: 0 });
+  for (const r of all) {
+    const target = Math.min(4, r.b + 2);
+    const rs: RunnerState = { player: r.p, start: r.b, target, out: false, leaveT: 0.25, path: [] };
+    buildRunPath(rs, { standing: r.b === 0 });
+    runners.push(rs);
+    if (target === 4) runs.push(r.p.id); else bases[target - 1] = r.p.id;
+  }
+  pushRunnerTracks(tl, runners);
+  tl.duration = Math.max(deadT + 1.5, ...runners.map((r) => r.path[r.path.length - 1].t)) + 0.5;
+  return {
+    timeline: tl, outs: 0, runs, bases, result: 'double', hitType, rbi: runs.length, earned: true,
+    description: runs.length ? `エンタイトルツーベース！ ${runs.length}点` : 'エンタイトルツーベース！', caught: false, outPlayers: [],
+  };
 }
 
 function foulOutcome(tl: Timeline, inp: PlayInput, hitType: HitType): PlayOutcome {
