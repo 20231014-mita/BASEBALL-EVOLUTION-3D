@@ -1,30 +1,27 @@
 import { useState } from 'react';
-import type { BatRatings, PitchRatings, Player, PitchType } from '../core/types';
-import { ALL_PITCHES, GROWTH_LABEL, PITCH_NAMES, POS_LABEL, avg, era, fmt3, ipStr } from '../core/types';
-import { BAT_LABEL, PIT_LABEL, buyAbility, overall, pitchLevelCost, rankLetter, upgradeBat, upgradeCost, upgradePit, upgradePitchLevel, xpToNext } from '../core/development';
+import type { BatRatings, PitchRatings, Player, PitchType, TeamColors } from '../core/types';
+import { ALL_PITCHES, GROWTH_LABEL, PITCH_NAMES, avg, era, fmt3, ipStr, trajOf } from '../core/types';
+import { BAT_LABEL, PIT_LABEL, buyAbility, pitchLevelCost, trajCost, upgradeBat, upgradeCost, upgradePit, upgradePitchLevel, upgradeTraj, xpToNext } from '../core/development';
+import { PlayerCard } from './cards';
 import { ABILITIES, ABILITY_MAP } from '../core/abilities';
 import { RatingBar } from './common';
 
-export function PlayerDetail({ p, editable, onChange }: { p: Player; editable?: boolean; onChange?: (fn: (p: Player) => void) => void }) {
+export function PlayerDetail({ p, editable, onChange, colors }: { p: Player; editable?: boolean; onChange?: (fn: (p: Player) => void) => void; colors?: TeamColors }) {
   const [tab, setTab] = useState<'ratings' | 'abilities' | 'stats'>('ratings');
   const change = (fn: (p: Player) => void) => onChange?.(fn);
   const batKeys: (keyof BatRatings)[] = ['contact', 'power', 'speed', 'arm', 'fielding', 'catching', 'eye', 'mental', 'vsLeft', 'clutch'];
   const pitKeys: (keyof PitchRatings)[] = ['velocity', 'control', 'stamina', 'breaking', 'kRate', 'mental', 'fielding'];
-  const ovr = overall(p);
   return (
     <div data-testid="player-detail">
-      <div className="row" style={{ alignItems: 'baseline' }}>
-        <div style={{ fontSize: 22, fontWeight: 900 }}>{p.number} {p.name}</div>
-        <span className={`rank ${rankLetter(ovr)}`} style={{ fontSize: 22 }}>{rankLetter(ovr)}</span><span>総合{ovr}</span>
-      </div>
-      <div className="muted small-t">{p.isPitcher ? `投手（${p.role === 'SP' ? '先発' : p.role === 'CL' ? '抑え' : '中継ぎ'}）` : POS_LABEL[p.pos]} ・ {p.age}歳 ・ {p.throws}投{p.bats === 'S' ? '両' : p.bats}打 ・ {p.appearance.height}cm ・ 成長:{GROWTH_LABEL[p.growth]} ・ 調子{'★'.repeat(p.condition)}{'☆'.repeat(5 - p.condition)} ・ 疲労{Math.round(p.fatigue)}{p.injuryDays ? ` ・ 故障中(${p.injuryDays}日)` : ''}</div>
+      <PlayerCard p={p} colors={colors} />
+      <div className="muted small-t">成長:{GROWTH_LABEL[p.growth]} ・ 調子{'★'.repeat(p.condition)}{'☆'.repeat(5 - p.condition)} ・ 疲労{Math.round(p.fatigue)}{p.injuryDays ? ` ・ 故障中(${p.injuryDays}日)` : ''}</div>
       <div className="row small-t" style={{ margin: '6px 0' }}>
         <span>Lv.{p.level}</span>
         <div className="bar grow" style={{ maxWidth: 160 }}><i style={{ width: `${(p.xp / xpToNext(p.level)) * 100}%`, background: 'var(--accent)' }} /></div>
         <span className="gold-t">能力ポイント {p.points}</span>
       </div>
       <div className="row" style={{ marginBottom: 8 }}>
-        {(['ratings', 'abilities', 'stats'] as const).map((t) => <button key={t} className={`btn small ${tab === t ? 'gold' : 'ghost'}`} onClick={() => setTab(t)}>{t === 'ratings' ? '能力' : t === 'abilities' ? '特殊能力' : '成績'}</button>)}
+        {(['ratings', 'abilities', 'stats'] as const).map((t) => <button key={t} className={`btn small ${tab === t ? 'gold' : 'ghost'}`} onClick={() => setTab(t)}>{t === 'ratings' ? (editable ? '能力アップ' : '詳細能力') : t === 'abilities' ? '特殊能力' : '成績'}</button>)}
       </div>
       {tab === 'ratings' && (
         <div>
@@ -48,14 +45,20 @@ export function PlayerDetail({ p, editable, onChange }: { p: Player; editable?: 
               )}
             </div>
           )}
-          {(!p.isPitcher || true) && <div style={{ marginTop: p.isPitcher ? 8 : 0 }}>{p.isPitcher && <div className="muted small-t">打撃・守備</div>}
+          {!p.isPitcher && (
+            <div className="row" style={{ flexWrap: 'nowrap', margin: '3px 0' }}>
+              <span className="grow small-t"><span className="muted">弾道</span> <b className="gold-t">{trajOf(p)}</b> / 4</span>
+              {editable && trajOf(p) < 4 && <button className="btn small ghost" disabled={p.points < trajCost(p)} onClick={() => change((q) => { upgradeTraj(q); })} data-testid="up-traj">弾道+1 ({trajCost(p)})</button>}
+            </div>
+          )}
+          <div style={{ marginTop: p.isPitcher ? 8 : 0 }}>{p.isPitcher && <div className="muted small-t">打撃・守備</div>}
             {batKeys.filter((k) => !p.isPitcher || ['contact', 'power', 'speed', 'fielding'].includes(k)).map((k) => (
               <div key={k} className="row" style={{ flexWrap: 'nowrap' }}>
                 <div className="grow"><RatingBar label={BAT_LABEL[k]} value={p.bat[k]} /></div>
                 {editable && !p.isPitcher && <button className="btn small ghost" disabled={p.points < upgradeCost(p.bat[k])} onClick={() => change((q) => { upgradeBat(q, k); })} data-testid={`up-${k}`}>+1 ({upgradeCost(p.bat[k])})</button>}
               </div>
             ))}
-          </div>}
+          </div>
         </div>
       )}
       {tab === 'abilities' && (

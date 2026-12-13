@@ -6,6 +6,7 @@ import { evaluateTrade, executeTrade, releasePlayer, signFreeAgent, team, userTe
 import { autoLineup } from '../../core/generate';
 import { FIELD_POSITIONS, POS_LABEL, type LineupSlot, type Position, type TeamLogo } from '../../core/types';
 import { overall } from '../../core/development';
+import { DIAMOND_POS, MiniCard, PlayerCard, teamRank } from '../cards';
 
 type Tab = 'info' | 'roster' | 'order' | 'pitchers' | 'acquire';
 
@@ -121,7 +122,7 @@ function Roster() {
               </select>
             </label>
           )}
-          <PlayerDetail p={p} editable onChange={(fn) => mutate((d) => fn(d.league.players[p.id]))} />
+          <PlayerDetail p={p} colors={t.colors} editable onChange={(fn) => mutate((d) => fn(d.league.players[p.id]))} />
         </Modal>
       )}
     </>
@@ -146,6 +147,10 @@ function Order() {
     return missing;
   };
   const missing = validate(lineup);
+  const [view, setView] = useState<string | null>(null);
+  const sp = lg.players[t.rotation[t.rotationIndex % Math.max(1, t.rotation.length)]];
+  const onField = lineup.map((s, i) => ({ s, i, p: lg.players[s.playerId] })).filter((x) => x.p);
+  const rank = teamRank([...onField.map((x) => overall(x.p)), ...(dh && sp ? [overall(sp)] : [])]);
   return (
     <div>
       <div className="row" style={{ marginBottom: 10 }}>
@@ -154,6 +159,18 @@ function Order() {
         <span className="grow" />
         <button className="btn small" onClick={() => { mutate((d) => autoLineup(userTeam(d.league), d.league.players)); toast('おまかせでオーダーを組みました', 'success'); }} data-testid="auto-lineup">おまかせ</button>
       </div>
+      <div className="row" style={{ marginBottom: 6 }}>
+        <span className="team-rank">チームランク <span className={`grade g-${rank[0]}`}>{rank}</span></span>
+        <span className="muted small-t">選手をタップで詳細</span>
+      </div>
+      <div className="lineup-dia" data-testid="lineup-diamond">
+        {onField.map(({ s, i, p }) => {
+          const xy = DIAMOND_POS[s.pos] ?? DIAMOND_POS.DH;
+          return <div key={i} className="mslot" style={{ left: `${xy.x}%`, top: `${xy.y}%` }}><MiniCard p={p} order={i + 1} pos={s.pos} colors={t.colors} onClick={() => setView(p.id)} /></div>;
+        })}
+        {dh && sp && <div className="mslot" style={{ left: `${DIAMOND_POS.P.x}%`, top: `${DIAMOND_POS.P.y}%` }}><MiniCard p={sp} pos="P" colors={t.colors} onClick={() => setView(sp.id)} /></div>}
+      </div>
+      {view && lg.players[view] && <Modal title="選手カード" onClose={() => setView(null)}><PlayerCard p={lg.players[view]} colors={t.colors} /></Modal>}
       {missing.length > 0 && <div className="panel" style={{ borderColor: 'var(--red)' }}>守備位置が不足しています：{missing.map((m) => POS_LABEL[m]).join('・')}（試合開始時は自動で修正されます）</div>}
       <div className="panel tablewrap">
         <table className="t"><thead><tr><th>打順</th><th>選手</th><th>守備</th><th>能力</th><th></th></tr></thead>

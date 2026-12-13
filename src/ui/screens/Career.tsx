@@ -116,7 +116,7 @@ function CareerHeader() {
         <button className="btn small" disabled={practiced} onClick={() => setPractice(true)} data-testid="career-practice">{practiced ? '本日の自主練習済み' : '自主練習'}</button>
         <button className="btn small red" onClick={() => setRetire(true)}>引退する</button>
       </div>
-      {detail && <Modal title={p.name} onClose={() => setDetail(false)}><PlayerDetail p={p} editable onChange={(fn) => mutate((d) => fn(d.career!.players[p.id]))} /></Modal>}
+      {detail && <Modal title={p.name} onClose={() => setDetail(false)}><PlayerDetail p={p} colors={t.colors} editable onChange={(fn) => mutate((d) => fn(d.career!.players[p.id]))} /></Modal>}
       {practice && (
         <Modal title="自主練習（1日1回）" onClose={() => setPractice(false)}>
           <div className="grid3">{TRAINING_MENUS.filter((m) => m.forPitcher === 'both' || m.forPitcher === p.isPitcher).map((m) => (

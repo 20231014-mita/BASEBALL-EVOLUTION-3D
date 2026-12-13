@@ -102,6 +102,7 @@ export function makePlayer(
     history: [],
     titles: [],
   };
+  player.traj = isPitcher ? 1 : Math.max(1, Math.min(4, Math.round(0.3 + player.bat.power / 24 + rng.normal(0, 0.45))));
   if (isPitcher) {
     const starter = opts.role === 'SP';
     player.pit = {

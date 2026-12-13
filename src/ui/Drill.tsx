@@ -10,6 +10,7 @@ import { MatchView, webglAvailable } from '../game/view';
 import { audio } from '../game/audio';
 import { useGame } from './store';
 import { Countdown, Modal } from './common';
+import { PitchDiagram } from './cards';
 
 export type DrillKind = 'derby' | 'batting' | 'pitching' | 'fielding' | 'running' | 'tutorial';
 
@@ -42,9 +43,9 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const BASE_NAME = ['', '一塁', '二塁', '三塁', '本塁'];
 
 const TUTORIAL_STEPS = [
-  'ようこそ！ まずはバッティングです。画面（またはカーソル）を動かして、円いミートカーソルをボールの通り道に合わせましょう。',
-  'ピッチャーが投げたら、ボールがホームベースに来るタイミングで「スイング」ボタン（PCはスペースキー/クリック）を押します。',
-  '「ミート」は当てやすく、「強振」はカーソルが小さい代わりに打球が強くなります。「バント」は転がすのに使います。',
+  'ようこそ！ まずはバッティングです。画面を指でなぞると、バット型のミートカーソルが動きます。白い輪がバットの芯です。白い枠がストライクゾーン。',
+  '指を画面に置いたままバットを球の通り道に合わせ、球が芯に来た瞬間に指を離すとスイングします（PCはマウスで動かしてクリックかスペースキー）。',
+  '芯で捉えると強い打球に。バットの根元（手元側）に当たると詰まった弱い打球になります。「強振」はバットが細く短くなる代わりに打球が強くなり、「バント」はバットが水平になります。',
   'ボール球は見逃してもOK。ストライクゾーン（白い枠）に来た球を狙いましょう。',
   'いいですね！ 守備は「自動」でも遊べます。設定で手動守備・手動走塁に切り替えると、送球先や進塁を自分で判断できます。',
   'これでチュートリアルは完了です。「戻る」から試合モードに挑戦してみましょう！',
@@ -401,7 +402,7 @@ export function Drill({ kind, state, difficulty, pitchMix = 'mixed', maxOuts = 1
 
   return (
     <div className="match" data-testid="drill-screen">
-      <div ref={host} style={{ position: 'absolute', inset: 0 }} onPointerMove={onPointerMove} onPointerDown={onPointerDown} onPointerUp={() => { touchStart.current = null; }} onPointerCancel={() => { touchStart.current = null; }} />
+      <div ref={host} style={{ position: 'absolute', inset: 0 }} onPointerMove={onPointerMove} onPointerDown={onPointerDown} onPointerUp={(e) => { const was = touchStart.current; touchStart.current = null; if (e.pointerType !== 'mouse' && was && phase === 'bat') doSwing(); }} onPointerCancel={() => { touchStart.current = null; }} />
       <div className="hud">
         <div className="sb" style={{ minWidth: 0 }}>
           <div style={{ padding: '4px 8px' }}>
@@ -412,7 +413,7 @@ export function Drill({ kind, state, difficulty, pitchMix = 'mixed', maxOuts = 1
         </div>
         <button className="btn ghost small menu-btn" onClick={() => { setMenu(true); pausedRef.current = true; }} data-testid="pause">Ⅱ メニュー</button>
         {banner && <div className="banner" data-testid="banner">{banner}</div>}
-        {subtitle && <div className="subtitle">{subtitle}</div>}
+        {subtitle && <div className="subtitle" data-testid="subtitle">{subtitle}</div>}
         {kind === 'tutorial' && <div className="prompt" style={{ top: 'calc(126px + var(--safe-t))', transform: 'translate(-50%, 0)', maxWidth: '92vw', fontSize: 13, opacity: 0.95 }} data-testid="tutorial-step"><b>STEP {tutStep + 1}/{TUTORIAL_STEPS.length}</b><div>{TUTORIAL_STEPS[tutStep]}</div>
           <div className="row" style={{ justifyContent: 'center', marginTop: 6 }}>
             <button className="btn small ghost" disabled={tutStep === 0} onClick={() => setTutStep(tutStep - 1)}>前へ</button>
@@ -425,7 +426,15 @@ export function Drill({ kind, state, difficulty, pitchMix = 'mixed', maxOuts = 1
                 <button key={mm} className={`btn small ${swingMode === mm ? 'gold' : 'ghost'}`} onClick={() => setSwingMode(mm)} data-testid={`mode-${mm}`}>{mm === 'meet' ? 'ミート' : mm === 'power' ? '強振' : 'バント'}</button>
               ))}
               {phase === 'aim' && (
-                <div className="pitch-list">{m.pitcher.pitches.map((p, i) => <button key={p.type} className={`btn small ${pitchType === p.type ? 'gold' : 'ghost'}`} onClick={() => setPitchType(p.type)} data-testid={`pitch-${p.type}`}><span className="kbd">{i + 1}</span> {PITCH_NAMES[p.type]}</button>)}</div>
+                <div className="pitch-sel">
+                  <PitchDiagram p={m.pitcher} selected={pitchType} onSelect={setPitchType} size={Math.round(Math.max(150, Math.min(200, window.innerHeight * 0.3, window.innerWidth * 0.4)))} />
+                  <div className="pitch-side"><button className="btn small" data-testid="pitch-auto" onClick={() => {
+                    const v = viewRef.current; if (!v) return;
+                    const c = cpuPitchChoice(m, m.rng, difficulty);
+                    setPitchType(c.type); v.targetPos.x = c.target.x; v.targetPos.y = c.target.y;
+                    setSubtitle(`配球おまかせ：${PITCH_NAMES[c.type]}`);
+                  }}>配球おまかせ</button></div>
+                </div>
               )}
               {kind === 'running' && m.s.bases[0] && !m.s.bases[1] && phase !== 'aim' && <button className="btn small" onClick={() => { stealReq.current = true; setSubtitle('次の投球で盗塁します'); }} data-testid="steal">盗塁する</button>}
               {phase === 'watch' && <button className="btn small ghost" onClick={() => viewRef.current?.skip()}>スキップ ▶▶</button>}

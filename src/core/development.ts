@@ -2,6 +2,7 @@
 import { ABILITY_MAP, has } from './abilities';
 import { Rng, clamp } from './rng';
 import type { BatRatings, BatStats, PitchRatings, PitStats, Player, PitchType } from './types';
+import { trajOf } from './types';
 
 export function xpToNext(level: number): number {
   return 80 + level * 35;
@@ -251,4 +252,14 @@ export function shouldRetire(p: Player, rng: Rng): boolean {
   if (p.age >= 35) return rng.chance(0.25 + (60 - ovr) * 0.02);
   if (p.age >= 32 && ovr < 40) return rng.chance(0.3);
   return false;
+}
+
+/** 弾道を1段階上げるコスト */
+export function trajCost(p: Player): number { return 40 + trajOf(p) * 30; }
+export function upgradeTraj(p: Player): boolean {
+  const t = trajOf(p);
+  if (t >= 4 || p.points < trajCost(p)) return false;
+  p.points -= trajCost(p);
+  p.traj = t + 1;
+  return true;
 }

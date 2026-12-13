@@ -4,7 +4,7 @@ import { STADIUMS, BASES, DEFAULT_SPOTS, sprayAngle, horizDist } from '../core/f
 import type { Match, MatchState, TeamGame } from '../core/match';
 import { type PitchTrajectory, ZONE, positionAt, type Sample, simulateBattedBall } from '../core/physics';
 import type { ContactResult, SwingInput, SwingMode } from '../core/batting';
-import { batterSide, cursorRadius } from '../core/batting';
+import { batGeom, batterSide, cursorRadius } from '../core/batting';
 import type { ActorTrack, Timeline } from '../core/play';
 import type { FieldPos, Player, TimeOfDay } from '../core/types';
 import { PlayerModel, type Anim } from './player3d';
@@ -188,8 +188,9 @@ export class MatchView {
     this.scene.add(this.zone);
     // batting cursor
     this.cursor = new THREE.Group();
-    this.cursorRing = new THREE.Mesh(new THREE.RingGeometry(0.92, 1.0, 40), new THREE.MeshBasicMaterial({ color: '#ffe14d', transparent: true, opacity: 0.9, depthTest: false, side: THREE.DoubleSide }));
-    this.cursorSweet = new THREE.Mesh(new THREE.CircleGeometry(0.28, 24), new THREE.MeshBasicMaterial({ color: '#ff5a36', transparent: true, opacity: 0.55, depthTest: false, side: THREE.DoubleSide }));
+    // bat-shaped meet cursor: translucent bat body + bright sweet-spot ring (geometry rebuilt per batter / mode)
+    this.cursorRing = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ color: '#8fd3ff', transparent: true, opacity: 0.42, depthTest: false, side: THREE.DoubleSide }));
+    this.cursorSweet = new THREE.Mesh(new THREE.RingGeometry(0.8, 1.0, 32), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.95, depthTest: false, side: THREE.DoubleSide }));
     this.cursor.add(this.cursorRing, this.cursorSweet);
     this.cursor.renderOrder = 11;
     this.cursorRing.renderOrder = 11;
@@ -355,6 +356,10 @@ export class MatchView {
     this.trailPts = [];
     this.setTrail();
     this.cursorRadiusM = cursorRadius(b.bat.contact, this.swingMode, b.abilities.includes('avgHitter'));
+    this.batSide = side;
+    this.batContact = b.bat.contact;
+    this.batAvg = b.abilities.includes('avgHitter');
+    this.rebuildBatCursor();
     this.drawScoreboard(mt);
     this.drawScreen(mt);
     audio.chantOn = mt.offSide === 'home';
@@ -363,6 +368,32 @@ export class MatchView {
   setSwingMode(m: SwingMode, contact: number, avgHitter: boolean) {
     this.swingMode = m;
     this.cursorRadiusM = cursorRadius(contact, m, avgHitter);
+    this.batContact = contact;
+    this.batAvg = avgHitter;
+    this.rebuildBatCursor();
+  }
+
+  private batSide: 'L' | 'R' = 'R';
+  private batContact = 50;
+  private batAvg = false;
+  /** Rebuild the bat-shaped cursor so it matches the hit-detection geometry exactly. */
+  private rebuildBatCursor() {
+    const g = batGeom(this.batContact, this.swingMode, this.batAvg, this.batSide);
+    const sh = new THREE.Shape();
+    const t0 = -g.tip;
+    const t1 = g.handle;
+    const rB = g.R; // barrel
+    const rH = g.R * 0.72; // handle end (drawn slightly thinner, hit area uses g.R)
+    sh.moveTo(t0, -rB);
+    sh.lineTo(t1, -rH);
+    sh.absarc(t1, 0, rH, -Math.PI / 2, Math.PI / 2, false);
+    sh.lineTo(t0, rB);
+    sh.absarc(t0, 0, rB, Math.PI / 2, Math.PI * 1.5, false);
+    this.cursorRing.geometry.dispose();
+    this.cursorRing.geometry = new THREE.ShapeGeometry(sh, 16);
+    this.cursorRing.rotation.z = Math.atan2(g.uy, g.ux);
+    // in local space +x points along the bat toward the handle
+    this.cursorSweet.scale.setScalar(g.R * 0.75);
   }
 
   // ---------------- camera ----------------
@@ -502,8 +533,6 @@ export class MatchView {
     this.zone.visible = this.showCursor || this.showTarget;
     if (this.showCursor) {
       this.cursor.position.set(this.cursorPos.x, this.cursorPos.y, 0.05);
-      const R = this.cursorRadiusM;
-      this.cursor.scale.set(R * 1.25, R * 0.8, 1);
     }
     this.target.visible = this.showTarget;
     if (this.showTarget) this.target.position.set(this.targetPos.x, this.targetPos.y, 0.04);

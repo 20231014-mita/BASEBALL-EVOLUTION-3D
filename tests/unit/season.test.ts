@@ -29,9 +29,13 @@ describe('season', () => {
     const any = Object.values(lg.players).some((p) => p.season.bat.H > 0);
     expect(any).toBe(true);
     expect(leaders(lg, 'HR').length).toBeGreaterThan(0);
-    runDraft(lg, [lg.draftPool[0].id], rng);
     const before = team(lg, lg.userTeamId).roster.length;
-    expect(before).toBeGreaterThan(25);
+    // the user lists several wishes (others may be taken earlier by CPU teams)
+    const wishes = lg.draftPool.slice(0, 8).map((p) => p.id);
+    runDraft(lg, wishes, rng);
+    const after = team(lg, lg.userTeamId).roster;
+    expect(after.length).toBeGreaterThan(before);
+    expect(after.some((id) => wishes.includes(id))).toBe(true);
     startNextSeason(lg, rng);
     expect(lg.year).toBe(2028);
     expect(lg.phase).toBe('regular');

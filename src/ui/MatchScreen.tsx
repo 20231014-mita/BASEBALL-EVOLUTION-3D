@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Match, type MatchState } from '../core/match';
 import { HeadlessPresenter, type HumanDefenseInput, type HumanOffenseInput, type Presenter, humanBatting, humanPitching, playStep } from '../core/engine';
-import type { PitchChoice, PitchResult } from '../core/ai';
+import { cpuPitchChoice, type PitchChoice, type PitchResult } from '../core/ai';
+import { Rng } from '../core/rng';
+import { Grade, PitchDiagram } from './cards';
 import type { SwingMode } from '../core/batting';
 import type { PlayDeciders, PlayOutcome } from '../core/play';
 import type { PitchTrajectory } from '../core/physics';
-import { PITCH_NAMES, POS_LABEL, type PitchType, avg, era, fmt3, ipStr } from '../core/types';
+import { PITCH_NAMES, POS_LABEL, type PitchType, avg, era, fmt3, ipStr, trajOf } from '../core/types';
 import { MatchView, webglAvailable } from '../game/view';
 import { audio } from '../game/audio';
 import { useGame } from './store';
@@ -26,6 +28,7 @@ type Phase = 'intro' | 'idle' | 'bat' | 'pitchSelect' | 'pitching' | 'play' | 'm
 type PromptState = { kind: 'throw'; options: number[]; suggested: number; fielder: string } | { kind: 'advance'; text: string; suggested: boolean } | null;
 
 const BASE_NAME = ['', '一塁', '二塁', '三塁', '本塁'];
+const diagFor = () => Math.round(Math.max(150, Math.min(200, window.innerHeight * 0.3, window.innerWidth * 0.4)));
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export function MatchScreen({ state, title, allowSuspend = true, allowQuit = true, onExit, onAutosave }: Props) {
@@ -44,6 +47,8 @@ export function MatchScreen({ state, title, allowSuspend = true, allowQuit = tru
   const [prompt, setPrompt] = useState<PromptState>(null);
   const [swingMode, setSwingModeState] = useState<SwingMode>('meet');
   const [pitchType, setPitchType] = useState<PitchType>('FF');
+  const [diagSize, setDiagSize] = useState(() => diagFor());
+  useEffect(() => { const f = () => setDiagSize(diagFor()); window.addEventListener('resize', f); return () => window.removeEventListener('resize', f); }, []);
   const [fast, setFast] = useState(false);
   const [noGL] = useState(() => !webglAvailable());
   const pausedRef = useRef(false);
@@ -338,7 +343,12 @@ export function MatchScreen({ state, title, allowSuspend = true, allowQuit = tru
       if (p) v.targetPos = p;
     }
   };
-  const onPointerUp = () => { touchStart.current = null; };
+  // touch: drag the bat, lift the finger to swing
+  const onPointerUp = (e: React.PointerEvent) => {
+    const wasDrag = touchStart.current;
+    touchStart.current = null;
+    if (e.pointerType !== 'mouse' && wasDrag && phase === 'bat') doSwing();
+  };
 
   const doSwing = (mode?: SwingMode) => {
     const v = viewRef.current;
@@ -350,6 +360,15 @@ export function MatchScreen({ state, title, allowSuspend = true, allowQuit = tru
     setSwingModeState(mm);
     const v = viewRef.current;
     if (v) v.setSwingMode(mm, m.batter.bat.contact, m.batter.abilities.includes('avgHitter'));
+  };
+  const autoPitch = () => {
+    const v = viewRef.current;
+    if (!v || phase !== 'pitchSelect') return;
+    const c = cpuPitchChoice(m, new Rng((Date.now() ^ (m.s.pitchesThisAB * 7919)) >>> 0), m.s.settings.difficulty);
+    setPitchType(c.type);
+    v.targetPos.x = c.target.x;
+    v.targetPos.y = c.target.y;
+    setSubtitle(`配球おまかせ：${PITCH_NAMES[c.type]}・コースを設定しました`);
   };
   const throwPitch = () => {
     const v = viewRef.current;
@@ -423,7 +442,7 @@ export function MatchScreen({ state, title, allowSuspend = true, allowQuit = tru
 
   return (
     <div className="match" data-testid="match-screen">
-      <div ref={host} style={{ position: 'absolute', inset: 0 }} onPointerMove={onPointerMove} onPointerDown={onPointerDown} onPointerUp={onPointerUp} onPointerCancel={onPointerUp} />
+      <div ref={host} style={{ position: 'absolute', inset: 0 }} onPointerMove={onPointerMove} onPointerDown={onPointerDown} onPointerUp={onPointerUp} onPointerCancel={() => { touchStart.current = null; }} />
       <div className="hud">
         {/* scoreboard */}
         <div className="sb" data-testid="scoreboard">
@@ -446,8 +465,10 @@ export function MatchScreen({ state, title, allowSuspend = true, allowQuit = tru
         <div className="pinfo">
           <div><span className="muted">打</span> <b>{batter.number} {batter.name}</b></div>
           <div className="muted">{batter.isPitcher ? '投手' : POS_LABEL[offTg.pos[batter.id] ?? batter.pos]} {fmt3(avg(bs))} {bs.HR}本 {bs.RBI}点</div>
+          <div className="hud-grades" data-testid="batter-grades"><span>弾<b className="gold-t">{trajOf(batter)}</b></span><span>ミ<Grade v={batter.bat.contact} size={15} /></span><span>パ<Grade v={batter.bat.power} size={15} /></span><span>走<Grade v={batter.bat.speed} size={15} /></span></div>
           <div style={{ marginTop: 4 }}><span className="muted">投</span> <b>{pitcher.name}</b> <span className="muted">{defTg.pitches[pitcher.id] ?? 0}球</span></div>
           <div className="muted">防{era(ps).toFixed(2)} 疲労{Math.round(m.pitcherFatigue() * 100)}%</div>
+          {pitcher.pit && <div className="hud-grades"><span><b>{pitcher.pit.velocity}</b>km</span><span>コ<Grade v={pitcher.pit.control} size={15} /></span><span>ス<Grade v={pitcher.pit.stamina} size={15} /></span></div>}
           {pitchInfo && <div className="gold-t" data-testid="pitch-info">{pitchInfo}</div>}
         </div>
         <button className="btn ghost small menu-btn" onClick={() => openMenu('main')} data-testid="pause">Ⅱ メニュー</button>
@@ -470,14 +491,13 @@ export function MatchScreen({ state, title, allowSuspend = true, allowQuit = tru
                 </>
               )}
               {phase === 'pitchSelect' && (
-                <div className="pitch-list">
-                  {pitcher.pitches.map((p, i) => (
-                    <button key={p.type} className={`btn small ${pitchType === p.type ? 'gold' : 'ghost'}`} onClick={() => setPitchType(p.type)} data-testid={`pitch-${p.type}`}>
-                      <span className="kbd">{i + 1}</span> {PITCH_NAMES[p.type]}{p.type !== 'FF' ? ` ${p.level}` : ''}
-                    </button>
-                  ))}
+                <div className="pitch-sel">
+                  <PitchDiagram p={pitcher} selected={pitchType} onSelect={setPitchType} size={diagSize} />
+                  <div className="pitch-side">
+                  <button className="btn small" onClick={autoPitch} data-testid="pitch-auto">配球おまかせ</button>
                   {(s.bases[0] || s.bases[1]) && <button className="btn small ghost" onClick={() => resolveUser({ pickoff: s.bases[0] ? 1 : 2 })}>牽制</button>}
                   {s.balls === 0 && s.strikes === 0 && <button className="btn small ghost" onClick={() => resolveUser({ ibb: true })}>敬遠</button>}
+                  </div>
                 </div>
               )}
               {phase === 'manageOff' && (
@@ -540,7 +560,7 @@ export function MatchScreen({ state, title, allowSuspend = true, allowQuit = tru
           </div>
         )}
         {phase === 'bat' || (phase === 'idle' && hb) ? (
-          <div className="subtitle" style={{ top: 'auto', bottom: 'calc(64px + var(--safe-b))', opacity: 0.8, fontSize: 12 }}>ミートカーソルを球に合わせてスイング（{swingMode === 'meet' ? 'ミート' : swingMode === 'power' ? '強振' : 'バント'}）</div>
+          <div className="subtitle" style={{ top: 'auto', bottom: 'calc(64px + var(--safe-b))', opacity: 0.8, fontSize: 12 }}>指でバットを動かし、芯（白い輪）に球が来たら指を離してスイング（PC：マウスで動かしクリック）・{swingMode === 'meet' ? 'ミート' : swingMode === 'power' ? '強振' : 'バント'}</div>
         ) : null}
       </div>
 

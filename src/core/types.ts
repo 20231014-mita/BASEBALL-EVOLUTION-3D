@@ -86,6 +86,8 @@ export interface Player {
   isPitcher: boolean;
   role?: 'SP' | 'RP' | 'CL';
   bat: BatRatings;
+  /** 弾道 1-4: typical launch height of batted balls */
+  traj?: number;
   pit?: PitchRatings;
   pitches: PitchArsenal[];
   level: number;
@@ -184,3 +186,8 @@ export const DIFFICULTY_LABEL: Record<Difficulty, string> = {
 
 export type TimeOfDay = 'day' | 'evening' | 'night';
 export const TIME_LABEL: Record<TimeOfDay, string> = { day: '昼', evening: '夕方', night: 'ナイター' };
+
+/** 弾道 (1-4). Older saves have none: derive it from power. */
+export function trajOf(p: Player): number {
+  return p.traj ?? (p.bat.power >= 80 ? 4 : p.bat.power >= 60 ? 3 : p.bat.power >= 30 ? 2 : 1);
+}

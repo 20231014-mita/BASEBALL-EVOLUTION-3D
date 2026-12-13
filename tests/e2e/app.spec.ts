@@ -92,6 +92,11 @@ test('チーム編成：チーム名の変更がリロード後も保持され�
   await page.getByRole('tab', { name: '打順・守備' }).click();
   await page.getByTestId('auto-lineup').click();
   await expect(page.getByText('おまかせでオーダーを組みました')).toBeVisible();
+  // 守備位置ダイヤモンドに9人+先発投手のカード、タップで選手カード
+  await expect(page.getByTestId('lineup-diamond').locator('.mcard')).toHaveCount(10);
+  await page.getByTestId('mcard-SS').click();
+  await expect(page.getByTestId('player-card')).toContainText('弾道');
+  await expect(page.getByTestId('player-card')).toContainText('ミート');
 });
 
 test('選手育成：作成・練習・リロード後も継続できる', async ({ page }) => {
@@ -146,6 +151,9 @@ test('練習モード：チュートリアルとピッチング練習', async ({
   await page.getByTestId('drill-pitching').click();
   await page.getByTestId('start-practice').click();
   await expect(page.getByTestId('throw')).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId('pitch-diagram')).toBeVisible();
+  await page.getByTestId('pitch-auto').click();
+  await expect(page.getByTestId('subtitle')).toContainText('配球おまかせ');
   await page.getByTestId('throw').dispatchEvent('pointerdown');
   await expect(page.getByTestId('drill-stat')).toContainText('1球', { timeout: 20_000 });
 });

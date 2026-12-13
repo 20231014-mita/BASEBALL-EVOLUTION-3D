@@ -1,4 +1,5 @@
 // Batting contact model: cursor position + swing timing + ratings -> batted ball.
+import { trajOf } from './types';
 import { has } from './abilities';
 import type { Vec3 } from './field';
 import { Rng, clamp } from './rng';
@@ -70,21 +71,55 @@ export function timingWindow(contact: number, mode: SwingMode): number {
 
 const DEG = Math.PI / 180;
 
+/**
+ * Bat-shaped meet cursor. `cursor` is the sweet spot on the barrel; the bat extends
+ * a little past it (tip) and mostly toward the batter (handle), sloping slightly down.
+ */
+export interface BatGeom { R: number; tip: number; handle: number; ux: number; uy: number; r0: number }
+export function batGeom(contact: number, mode: SwingMode, avgHitter: boolean, side: 'L' | 'R'): BatGeom {
+  const r0 = cursorRadius(contact, 'meet', avgHitter);
+  const R = r0 * 0.54 * (mode === 'power' ? 0.78 : mode === 'bunt' ? 1.25 : 1);
+  const L = (0.24 + contact * 0.0012 + (avgHitter ? 0.03 : 0)) * (mode === 'power' ? 0.88 : 1);
+  const dirX = side === 'R' ? -1 : 1; // the RHB stands on -x (catcher's view: left)
+  const slope = mode === 'bunt' ? 0 : -0.22;
+  const n = Math.hypot(1, slope);
+  return { R, tip: L * 0.28, handle: L * 0.72, ux: dirX / n, uy: slope / n, r0 };
+}
+
+/** Where the ball meets the bat: along-bat position t (0 = sweet spot, <0 tip, >0 handle side) and offsets. */
+export function batHit(g: BatGeom, cursor: { x: number; y: number }, ball: { x: number; y: number }) {
+  const dx = ball.x - cursor.x;
+  const dy = ball.y - cursor.y;
+  const along = dx * g.ux + dy * g.uy;
+  const a = clamp(along, -g.tip, g.handle);
+  const ex = dx - a * g.ux;
+  const ey = dy - a * g.uy;
+  const dist = Math.hypot(ex, ey);
+  // vertical offset of the ball relative to the bat at that point
+  const v = ey / g.R;
+  return { along, d: dist / g.R, v, outside: along < -g.tip - g.R * 0.3, jam: Math.max(0, along) / g.handle };
+}
+
 export function resolveContact(input: SwingInput, ctx: ContactCtx, rng: Rng): ContactResult {
   const { contact, power } = effContact(ctx);
   const b = ctx.batter;
-  const R = cursorRadius(contact, input.mode, has(b, 'avgHitter'));
-  // pitch "kire" makes it harder to square up: shrinks effective sweet spot
+  const side = batterSide(b, ctx.pitcher.throws);
+  // pitch "kire" / "nobi" make it harder to square up: thinner effective bat
   const kire = ctx.pitcher.abilities.includes('kire') && ctx.pitchType !== 'FF' ? 0.9 : 1;
   const nobi = ctx.pitcher.abilities.includes('nobi') && ctx.pitchType === 'FF' ? 0.92 : 1;
-  const Rx = R * 1.25 * kire * nobi;
-  const Ry = R * 0.8 * kire * nobi;
+  const g = batGeom(contact, input.mode, has(b, 'avgHitter'), side);
+  g.R *= kire * nobi;
+  const hit = batHit(g, input.cursor, ctx.ball);
+  // d: 0 on the bat's centre line, 1 at its edge. Contact off the sweet spot (toward the handle) is jammed.
+  const d = hit.d;
+  const jam = hit.jam; // 0 sweet spot .. 1 handle
   const dx = ctx.ball.x - input.cursor.x;
-  const dy = ctx.ball.y - input.cursor.y;
-  const d = Math.hypot(dx / Rx, dy / Ry);
+  // launch-angle response is calibrated to the meet-cursor scale (independent of bat thickness)
+  const Ry = g.r0 * 0.8;
+  const dy = hit.v * g.R;
+  const Rx = g.handle;
   const W = timingWindow(contact, input.mode);
   const tn = input.timingError / W;
-  const side = batterSide(b, ctx.pitcher.throws);
   const pullSign = side === 'R' ? -1 : 1;
   const start: Vec3 = { x: ctx.ball.x, y: ctx.ball.y, z: -0.2 };
   const empty: ContactResult = { kind: 'miss', quality: 0, ev: 0, la: 0, spray: 0, velocity: { x: 0, y: 0, z: 0 }, spin: { x: 0, y: 0, z: 0 }, start };
@@ -99,8 +134,8 @@ export function resolveContact(input: SwingInput, ctx: ContactCtx, rng: Rng): Co
     return build('inplay', q, ev, la, spray, start, 0);
   }
 
-  if (d > 1 || Math.abs(tn) > 2.0) return empty;
-  const sweet = 1 - d;
+  if (d > 1 || hit.outside || Math.abs(tn) > 2.0) return empty;
+  const sweet = (1 - d) * (1 - jam * 0.55);
   const tq = clamp(1 - Math.abs(tn) / 2.0, 0, 1);
   let q = clamp(sweet * 0.62 + tq * 0.38, 0, 1);
   // foul tips / foul back on weak contact
@@ -115,6 +150,7 @@ export function resolveContact(input: SwingInput, ctx: ContactCtx, rng: Rng): Co
   const base = input.mode === 'power' ? 142 + power * 0.72 : 138 + power * 0.5 + contact * 0.1;
   let ev = base * (0.5 + 0.5 * Math.pow(q, 0.7)) + (ctx.pitchSpeedKmh - 135) * 0.12 + rng.normal(0, 3.5);
   if (ctx.pitcher.abilities.includes('heavyBall')) ev -= 7;
+  if (jam > 0.45) ev -= (jam - 0.45) * 40; // jammed near the handle
   // spray angle
   const inside = clamp((side === 'R' ? -ctx.ball.x : ctx.ball.x) / 0.25, -1.5, 1.5);
   let spray = pullSign * (-tn * 30 + inside * 10) + rng.normal(0, 7);
@@ -127,6 +163,7 @@ export function resolveContact(input: SwingInput, ctx: ContactCtx, rng: Rng): Co
   let la = 11 + v * 40 + rng.normal(0, 6);
   if (has(b, 'powerHitter') && q > 0.55) la += 5;
   if (input.mode === 'power') la += 3;
+  la += (trajOf(b) - 2.5) * 2.5; // 弾道 (平均的な打者でほぼ0)
   la = clamp(la, -40, 75);
   ev = clamp(ev, 30, 192);
   spray = clamp(spray, -88, 88);
