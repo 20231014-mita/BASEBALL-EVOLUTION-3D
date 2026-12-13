@@ -250,3 +250,11 @@ button.pd-item { cursor: pointer; padding: 4px 8px; font-size: 12px; }
 .keygrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 4px; }
 .dev-badge { margin-left: 8px; color: #241a00; background: var(--gold); padding: 1px 8px; border-radius: 6px; font-size: 11px; }
 .wx { font-size: 10.5px; margin-top: 2px; }
+.heat { margin: 0; }
+.heat-grid { display: grid; grid-template-columns: repeat(5, 30px); grid-template-rows: repeat(5, 30px); gap: 2px; margin-top: 4px; }
+.heat-cell { border-radius: 4px; display: flex; align-items: center; justify-content: center; font-size: 10px; color: #fff; text-shadow: 0 1px 2px rgba(0,0,0,.8); }
+.heat-cell.zone { outline: 1px solid rgba(255,255,255,.35); }
+.ach-list { display: grid; gap: 6px; max-height: 360px; overflow: auto; }
+.ach { padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; opacity: .6; }
+.ach.got { opacity: 1; border-color: var(--gold); }
+.player-title { font-size: 11px; color: var(--gold2); border: 1px solid var(--gold); border-radius: 999px; padding: 1px 8px; margin-left: 6px; }

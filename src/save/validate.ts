@@ -176,6 +176,8 @@ export function sanitizeSave<T extends { version: number; slot: number }>(raw: u
       const ok = isObj(s) && isObj(s.state) && isObj((s.state as Record<string, unknown>).away) && isObj((s.state as Record<string, unknown>).home) && isObj((s.state as Record<string, unknown>).players);
       if (!ok) { fixes.push('中断中の試合データを除外'); delete raw.suspended; }
     }
+    if (raw.ext !== undefined && !isObj(raw.ext)) { fixes.push('拡張データを初期化'); raw.ext = {}; }
+    if (isObj(raw.ext) && raw.ext.title !== undefined && typeof raw.ext.title !== 'string') delete raw.ext.title;
     raw.createdAt = num(raw.createdAt, 0, 1e14, Date.now());
     raw.updatedAt = num(raw.updatedAt, 0, 1e14, Date.now());
     raw.playSeconds = num(raw.playSeconds, 0, 1e10, 0);

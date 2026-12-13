@@ -11,7 +11,7 @@ test('タイトル → 新規ゲーム → ホーム、オートセーブとリ�
   await expect(page.getByTestId('title-screen')).toBeVisible();
   await newGame(page, 2);
   await waitSaved(page);
-  for (const m of ['exhibition', 'season', 'training', 'career', 'manager', 'team', 'derby', 'practice', 'records', 'settings']) {
+  for (const m of ['exhibition', 'season', 'training', 'career', 'manager', 'team', 'challenge', 'derby', 'practice', 'records', 'settings']) {
     await expect(page.getByTestId(`menu-${m}`)).toBeVisible();
   }
   await page.reload();

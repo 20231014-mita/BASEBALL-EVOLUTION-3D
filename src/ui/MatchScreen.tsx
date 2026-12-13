@@ -601,7 +601,7 @@ export function MatchScreen({ state, title, allowSuspend = true, allowQuit = tru
             </div>
             <button className="btn ghost" onClick={() => { setFast(true); closeMenu(); }}>残りを早送り（自動進行）</button>
             {allowSuspend && <button className="btn ghost" onClick={() => { finish(true); }} data-testid="suspend">中断して保存</button>}
-            {allowQuit && <button className="btn red" onClick={() => setMenu('quit')}>試合をやめる</button>}
+            {allowQuit && <button className="btn red" onClick={() => setMenu('quit')} data-testid="quit">試合をやめる</button>}
           </div>
         </Modal>
       )}

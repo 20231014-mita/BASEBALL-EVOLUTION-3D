@@ -1,11 +1,40 @@
 import { useGame } from '../store';
+import { ACHIEVEMENTS } from '../../core/achievements';
+import { advice, cellName, isZoneCell, summarize } from '../../core/analysis';
+import { achievementsOf, analysisOf } from '../flow';
+
+/** 5x5 location grid (inner 3x3 = strike zone). Single-hue scale: stronger gold = higher rate. */
+function Heatmap({ label, num, den, testid }: { label: string; num: number[]; den: number[]; testid: string }) {
+  return (
+    <figure className="heat" data-testid={testid}>
+      <figcaption className="small-t">{label}</figcaption>
+      <div className="heat-grid" role="table" aria-label={label}>
+        {den.map((d, i) => {
+          const rate = d >= 3 ? num[i] / d : null;
+          const tip = `${cellName(i)}${isZoneCell(i) ? '（ストライクゾーン）' : '（ボール球）'}：${rate === null ? 'データ不足' : `${Math.round(rate * 100)}%（${num[i]}/${d}）`}`;
+          return (
+            <div key={i} role="cell" title={tip} aria-label={tip} className={`heat-cell ${isZoneCell(i) ? 'zone' : ''}`}
+              style={{ background: rate === null ? 'rgba(255,255,255,.04)' : `rgba(245,197,66,${(0.1 + 0.8 * rate).toFixed(2)})` }}>
+              {rate !== null && <span>{Math.round(rate * 100)}</span>}
+            </div>
+          );
+        })}
+      </div>
+    </figure>
+  );
+}
 import { TopBar } from '../common';
 import { userTeam } from '../../core/season';
 import { avg, era, fmt3, ipStr } from '../../core/types';
 
+const pctOrDash = (v: number | null) => (v === null ? '—（データ不足）' : `${Math.round(v * 100)}%`);
+
 export function RecordsScreen({ onBack }: { onBack: () => void }) {
-  const { data } = useGame();
+  const { data, mutate } = useGame();
   const d = data!;
+  const un = achievementsOf(d);
+  const an = analysisOf(d);
+  const sm = summarize(an);
   const r = d.records;
   const lg = d.league;
   const t = userTeam(lg);
@@ -44,6 +73,38 @@ export function RecordsScreen({ onBack }: { onBack: () => void }) {
                 <td className="small-t">{p.titles.join('、') || '-'}</td></tr>)}</tbody></table>
           </div>
         )}
+        <div className="grid2">
+          <div className="panel" data-testid="achievements">
+            <h2>実績・称号（{Object.keys(un).length}/{ACHIEVEMENTS.length}）</h2>
+            <p className="muted small-t">解除した実績の称号をホーム画面に表示できます。</p>
+            <div className="ach-list">
+              {ACHIEVEMENTS.map((a) => {
+                const got = un[a.id];
+                return (
+                  <div key={a.id} className={`ach ${got ? 'got' : ''}`} data-testid={`ach-${a.id}`}>
+                    <div><b>{got ? '🏅' : '🔒'} {a.name}</b> <span className="muted small-t">{a.desc}</span></div>
+                    <div className="small-t">称号「{a.title}」{got && <> ・ {new Date(got).toLocaleDateString('ja-JP')}
+                      <button className={`btn small ${d.ext?.title === a.id ? 'gold' : 'ghost'}`} style={{ marginLeft: 6 }}
+                        onClick={() => mutate((x) => { x.ext = { ...x.ext, title: x.ext?.title === a.id ? undefined : a.id }; })}>{d.ext?.title === a.id ? '表示中' : '表示する'}</button></>}</div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+          <div className="panel" data-testid="analysis">
+            <h2>データ分析</h2>
+            <p className="muted small-t">自分で打った・投げた{an.games}試合のコース別データ（中央の3×3がストライクゾーン、捕手側から見た図）。数値は％、マスに触れると詳細。判定は固定の基準による簡易分析です。</p>
+            <div className="row" style={{ gap: 16, alignItems: 'flex-start' }}>
+              <Heatmap label="打撃：コース別スイング率" num={an.bat.swung} den={an.bat.seen} testid="heat-bat" />
+              <Heatmap label="投球：コース別 被スイング率" num={an.pit.swung} den={an.pit.thrown} testid="heat-pit" />
+            </div>
+            <table className="t small-t" style={{ marginTop: 8 }}><tbody>
+              <tr><td>ボール球スイング率</td><td>{pctOrDash(sm.chase)}</td><td>ゾーン内スイング率</td><td>{pctOrDash(sm.zoneSwing)}</td></tr>
+              <tr><td>投球の空振り率</td><td>{pctOrDash(sm.whiff)}</td><td>ゾーンのふちへの投球</td><td>{pctOrDash(sm.edge)}</td></tr>
+            </tbody></table>
+            <ul className="small-t" data-testid="advice">{advice(an).map((t, i) => <li key={i}>{t}</li>)}</ul>
+          </div>
+        </div>
         <div className="panel tablewrap">
           <h2>試合履歴（最新50件）</h2>
           {r.gameHistory.length === 0 && <p className="muted small-t">まだ試合をしていません</p>}

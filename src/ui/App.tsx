@@ -65,9 +65,10 @@ const CareerScreen = lazy(() => import('./screens/Career').then((m) => ({ defaul
 const DerbyScreen = lazy(() => import('./screens/Derby').then((m) => ({ default: m.DerbyScreen })));
 const PracticeScreen = lazy(() => import('./screens/Practice').then((m) => ({ default: m.PracticeScreen })));
 const RecordsScreen = lazy(() => import('./screens/Records').then((m) => ({ default: m.RecordsScreen })));
+const ChallengeScreen = lazy(() => import('./screens/Challenge').then((m) => ({ default: m.ChallengeScreen })));
 const SettingsScreen = lazy(() => import('./screens/Settings').then((m) => ({ default: m.SettingsScreen })));
 
-export type Route = 'home' | 'exhibition' | 'season' | 'manager' | 'team' | 'training' | 'career' | 'derby' | 'practice' | 'records' | 'settings';
+export type Route = 'home' | 'exhibition' | 'season' | 'manager' | 'team' | 'training' | 'career' | 'derby' | 'practice' | 'records' | 'settings' | 'challenge';
 
 function Router() {
   const { data } = useGame();
@@ -97,6 +98,7 @@ function Router() {
       {route === 'practice' && <PracticeScreen onBack={back} />}
       {route === 'records' && <RecordsScreen onBack={back} />}
       {route === 'settings' && <SettingsScreen onBack={back} />}
+      {route === 'challenge' && <ChallengeScreen onBack={back} />}
     </Suspense>
   );
 }

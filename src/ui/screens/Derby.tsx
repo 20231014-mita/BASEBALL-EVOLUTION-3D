@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useGame } from '../store';
+import { announceUnlocks, checkRecordAchievements } from '../flow';
 import { TopBar } from '../common';
 import { Drill, type DrillSummary } from '../Drill';
 import { createMatch } from '../../core/match';
@@ -38,6 +39,7 @@ export function DerbyScreen({ onBack }: { onBack: () => void }) {
       mutate((d) => {
         if (s.hr > d.records.derbyBestHR) { d.records.derbyBestHR = s.hr; d.records.derbyBestName = name; toast(`新記録！ ${s.hr}本`, 'success'); }
         if (s.longest > d.records.longestHR) { d.records.longestHR = s.longest; d.records.longestHRName = name; }
+        announceUnlocks(checkRecordAchievements(d), toast);
       }, { immediate: true });
     }} />;
   }

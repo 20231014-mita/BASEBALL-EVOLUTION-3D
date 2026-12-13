@@ -11,7 +11,7 @@ import { Rng } from '../../core/rng';
 import type { MatchState } from '../../core/match';
 import { DIFFICULTY_LABEL, POS_LABEL, type Difficulty, avg, era, fmt3, ipStr } from '../../core/types';
 import { overall } from '../../core/development';
-import { recordResult } from '../flow';
+import { announceUnlocks, recordResult } from '../flow';
 
 /** Which league the season UI operates on (main league or the career-mode league). */
 const CareerCtx = createContext(false);
@@ -83,7 +83,7 @@ export function SeasonScreen({ onBack, manager, career = false, extraTabs, heade
           recordGame(lg, gg, r.state, rng());
           await finishDay(lg);
         }
-        mutate((d) => { d.suspended = undefined; recordResult(d, r.state, career ? 'キャリア' : manager ? '監督' : 'シーズン', userSide); }, { immediate: true });
+        mutate((d) => { d.suspended = undefined; announceUnlocks(recordResult(d, r.state, career ? 'キャリア' : manager ? '監督' : 'シーズン', userSide), toast); }, { immediate: true });
         setBusy(null);
         if (lg.phase === 'offseason') toast('シーズン終了！ オフシーズンへ', 'success');
       }} />;

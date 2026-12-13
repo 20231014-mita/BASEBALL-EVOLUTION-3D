@@ -6,10 +6,10 @@ import { createMatch, type MatchState } from '../../core/match';
 import { STADIUMS } from '../../core/field';
 import { DIFFICULTY_LABEL, TIME_LABEL, type Difficulty, type TimeOfDay } from '../../core/types';
 import { autoLineup } from '../../core/generate';
-import { recordResult } from '../flow';
+import { announceUnlocks, recordResult } from '../flow';
 
 export function ExhibitionScreen({ onBack }: { onBack: () => void }) {
-  const { data, mutate, settings } = useGame();
+  const { data, mutate, settings, toast } = useGame();
   const lg = data!.league;
   const [mine, setMine] = useState(lg.userTeamId);
   const [opp, setOpp] = useState(lg.teams.find((t) => t.id !== lg.userTeamId)!.id);
@@ -44,7 +44,7 @@ export function ExhibitionScreen({ onBack }: { onBack: () => void }) {
           if (r.suspended) d.suspended = { kind: 'exhibition', state: r.state, savedAt: Date.now() };
           else {
             d.suspended = undefined;
-            if (r.finished) recordResult(d, r.state, 'エキシビション', userSide);
+            if (r.finished) announceUnlocks(recordResult(d, r.state, 'エキシビション', userSide), toast);
           }
         }, { immediate: true });
         setMatch(null);
