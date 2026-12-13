@@ -34,6 +34,7 @@ export interface League {
   draftPool: Player[];
   freeAgents: string[];
   careerPlayerId?: string;
+  careerPracticeDay?: number; // last league day the career player did extra practice
   seed: number;
 }
 
@@ -161,11 +162,38 @@ export function createLeagueMatch(lg: League, g: ScheduledGame, userControl: 'hu
   const home = team(lg, g.home);
   // refresh lineups so injured players are excluded
   for (const t of [away, home]) if (!t.isUser || lineupInvalid(lg, t)) autoLineup(t, lg.players);
+  if (lg.kind === 'career' && lg.careerPlayerId) ensureCareerSlot(lg, team(lg, lg.userTeamId));
   return createMatch({
     away, home, players: lg.players, settings: matchSettingsFor(lg, g),
     awayControl: away.id === lg.userTeamId ? userControl : 'cpu',
     homeControl: home.id === lg.userTeamId ? userControl : 'cpu',
   });
+}
+
+/** Career mode: the user's player always starts (hitter) or is in the rotation (pitcher). */
+export function ensureCareerSlot(lg: League, t: Team): void {
+  const id = lg.careerPlayerId;
+  if (!id || !t.roster.includes(id)) return;
+  const p = lg.players[id];
+  if (!p || (p.injuryDays ?? 0) > 0) return;
+  if (p.isPitcher) {
+    if (!t.rotation.includes(id)) {
+      t.bullpen = t.bullpen.filter((x) => x !== id);
+      if (t.rotation.length >= 5) { const out = t.rotation.pop()!; t.bullpen.unshift(out); lg.players[out].role = 'RP'; }
+      t.rotation.unshift(id);
+      t.rotationIndex = 0;
+      p.role = 'SP';
+    }
+    return;
+  }
+  for (const key of ['lineup', 'lineupNoDH'] as const) {
+    const l = t[key];
+    if (l.some((s) => s.playerId === id)) continue;
+    let i = l.findIndex((s) => s.pos === p.pos);
+    if (i < 0 && key === 'lineup') i = l.findIndex((s) => s.pos === 'DH');
+    if (i < 0) i = l.findIndex((s) => s.pos !== 'P' && s.pos !== 'C');
+    if (i >= 0) l[i] = { playerId: id, pos: l[i].pos };
+  }
 }
 
 export function lineupInvalid(lg: League, t: Team): boolean {

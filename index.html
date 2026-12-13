@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <title>BASEBALL EVOLUTION 3D | ブラウザで遊べる本格3D野球ゲーム</title>
+    <meta name="description" content="インストール不要・登録不要・無料。ブラウザだけで遊べるオリジナル本格3D野球ゲーム。シーズン、選手育成、キャリア、監督モード、ホームラン競争。PC・スマホ・タブレット対応、オートセーブ、オフライン対応。" />
+    <meta name="theme-color" content="#0b1530" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="BE3D" />
+    <meta name="format-detection" content="telephone=no" />
+    <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+    <link rel="icon" href="./favicon.png" type="image/png" sizes="32x32" />
+    <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="BASEBALL EVOLUTION 3D" />
+    <meta property="og:title" content="BASEBALL EVOLUTION 3D" />
+    <meta property="og:description" content="ブラウザで遊べる本格3D野球ゲーム。無料・インストール不要・登録不要。" />
+    <meta property="og:locale" content="ja_JP" />
+    <meta property="og:url" content="%VITE_SITE_URL%" />
+    <meta property="og:image" content="%VITE_SITE_URL%og.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="BASEBALL EVOLUTION 3D" />
+    <meta name="twitter:description" content="ブラウザで遊べる本格3D野球ゲーム。無料・インストール不要・登録不要。" />
+    <meta name="twitter:image" content="%VITE_SITE_URL%og.png" />
+    <style>
+      html, body { margin: 0; height: 100%; background: #070d1c; }
+      #boot { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; color: #f5c542; font: 900 22px/1.4 system-ui, sans-serif; letter-spacing: .1em; text-align: center; }
+      #boot small { display: block; color: #8b97b0; font-weight: 400; font-size: 13px; letter-spacing: 0; margin-top: 10px; }
+    </style>
+  </head>
+  <body>
+    <div id="root"><div id="boot">BASEBALL EVOLUTION 3D<small>読み込み中…</small></div></div>
+    <noscript><p style="color:#fff;text-align:center;padding:24px">このゲームを遊ぶにはJavaScriptを有効にしてください。</p></noscript>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
