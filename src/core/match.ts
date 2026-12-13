@@ -45,6 +45,9 @@ export interface MatchSettings {
   extraLimit: number; // max innings (12)
   mode: 'exhibition' | 'season' | 'career' | 'derby' | 'practice' | 'manager' | 'playoff';
   careerPlayerId?: string;
+  /** the user's at-bats / pitches are decided by the CPU (user still manages) */
+  autoBat?: boolean;
+  autoPitch?: boolean;
 }
 
 export interface MatchState {

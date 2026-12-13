@@ -37,11 +37,13 @@ export const HeadlessPresenter: Presenter = {
 
 export function humanBatting(m: Match): boolean {
   const s = m.s;
+  if (s.settings.autoBat) return false;
   if (m.off.control === 'human') return true;
   return !!s.settings.careerPlayerId && m.batterId === s.settings.careerPlayerId;
 }
 export function humanPitching(m: Match): boolean {
   const s = m.s;
+  if (s.settings.autoPitch) return false;
   if (m.def.control === 'human') return true;
   return !!s.settings.careerPlayerId && m.def.pitcherId === s.settings.careerPlayerId;
 }

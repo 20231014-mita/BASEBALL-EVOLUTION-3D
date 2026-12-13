@@ -178,6 +178,10 @@ test('設定：バックアップ書き出し→読み込み、スロット削�
   await page.getByTestId('confirm-yes').click();
   await expect(page.getByTestId('title-screen')).toBeVisible();
   await expect(page.getByTestId('slot-0')).toContainText('はじめから');
+  // regression (4-1): the deleted data must not come back after a reload
+  await page.waitForTimeout(1200);
+  await page.reload();
+  await expect(page.getByTestId('slot-0')).toContainText('はじめから');
 });
 
 test('PWA：マニフェスト・Service Workerでオフライン起動できる', async ({ page, context }) => {

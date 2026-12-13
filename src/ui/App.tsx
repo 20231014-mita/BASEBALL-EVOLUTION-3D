@@ -1,5 +1,5 @@
 import { lazy as reactLazy, Suspense, useEffect, useState, type ComponentType } from 'react';
-import { GameProvider, useGame } from './store';
+import { GameProvider, useGame, flushAll } from './store';
 import { Toasts } from './common';
 import { TitleScreen } from './screens/Title';
 import { HomeScreen } from './screens/Home';
@@ -10,16 +10,32 @@ function lazy<T extends ComponentType<any>>(load: () => Promise<{ default: T }>)
   return reactLazy(() => load().then((m) => { sessionStorage.removeItem('be3d-chunk-reload'); return m; }).catch((err) => {
     if (!sessionStorage.getItem('be3d-chunk-reload')) {
       sessionStorage.setItem('be3d-chunk-reload', '1');
-      window.dispatchEvent(new Event('pagehide'));
-      setTimeout(() => location.reload(), 300);
-      return new Promise<{ default: T }>(() => {});
+      // reload only once everything is safely saved
+      return flushAll().then((ok) => {
+        if (ok) location.reload();
+        throw ok ? err : new Error('保存に失敗したため再読み込みを中止しました');
+      });
     }
     throw err;
   }));
 }
 
+function ReadOnlyBanner() {
+  const { readOnly } = useGame();
+  if (!readOnly) return null;
+  return (
+    <div className="update-banner warn" role="alert" data-testid="readonly-banner">
+      <span className="wrap">{readOnly}</span>
+      <button className="btn small gold" onClick={() => location.reload()}>再読み込み</button>
+    </div>
+  );
+}
+
 function UpdateBanner() {
+  const { flushSave, toast } = useGame();
   const [show, setShow] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
   useEffect(() => {
     const on = () => setShow(true);
     window.addEventListener('be3d-update', on);
@@ -28,8 +44,14 @@ function UpdateBanner() {
   if (!show) return null;
   return (
     <div className="update-banner" role="status" data-testid="update-banner">
-      <span>新しいバージョンが届きました</span>
-      <button className="btn small gold" onClick={() => { window.dispatchEvent(new Event('pagehide')); setTimeout(() => location.reload(), 300); }}>更新して再起動</button>
+      <span>{failed ? '保存に失敗したため更新を中止しました' : '新しいバージョンが届きました'}</span>
+      <button className="btn small gold" disabled={busy} data-testid="update-now" onClick={async () => {
+        setBusy(true);
+        const ok = await flushSave();
+        if (ok) { location.reload(); return; }
+        setBusy(false); setFailed(true);
+        toast('保存できませんでした。もう一度「再試行」を押すか、設定 → データ管理からバックアップを書き出してください。', 'error');
+      }}>{busy ? '保存中…' : failed ? '再試行' : '更新して再起動'}</button>
       <button className="btn small ghost" onClick={() => setShow(false)}>あとで</button>
     </div>
   );
@@ -86,6 +108,7 @@ export function App() {
         <Router />
         <Toasts />
         <UpdateBanner />
+        <ReadOnlyBanner />
       </div>
     </GameProvider>
   );

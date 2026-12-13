@@ -1,19 +1,45 @@
 import { useEffect, useRef, useState } from 'react';
 import { useGame } from '../store';
 import { Confirm, TopBar, downloadText } from '../common';
-import { deleteSave, exportJSON, getBackend, parseImport, type SaveData, type Settings } from '../../save/db';
+import { exportJSON, getBackend, parseImport, listBackups, readBackup, DEFAULT_KEYS, type BackupInfo, type KeyBindings, type SaveData, type Settings } from '../../save/db';
+import { keyLabel } from '../touch';
 import { DIFFICULTY_LABEL, type Difficulty } from '../../core/types';
 import { detectQuality } from '../../game/view';
 import { audio } from '../../game/audio';
 
 export function SettingsScreen({ onBack }: { onBack: () => void }) {
-  const { settings, setSettings, data, saveNow, status, replaceData, closeSlot, toast, slot } = useGame();
+  const { settings, setSettings, data, saveNow, status, replaceData, deleteCurrentSlot, toast, slot } = useGame();
   const [backend, setBackend] = useState('');
   const [usage, setUsage] = useState<string>('');
   const [persisted, setPersisted] = useState<boolean | null>(null);
   const [confirmImport, setConfirmImport] = useState<SaveData | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+  const [backups, setBackups] = useState<BackupInfo[]>([]);
+  const [restore, setRestore] = useState<BackupInfo | null>(null);
+  const [bindKey, setBindKey] = useState<keyof KeyBindings | null>(null);
+  useEffect(() => { if (slot !== null) listBackups(slot).then(setBackups).catch(() => setBackups([])); }, [slot, status.at]);
+  useEffect(() => {
+    if (!bindKey) return;
+    const on = (e: KeyboardEvent) => {
+      e.preventDefault();
+      const k = e.key.toLowerCase();
+      if (k === 'escape' && bindKey !== 'pause') { setBindKey(null); return; }
+      const clash = (Object.keys(settings.keys) as (keyof KeyBindings)[]).find((x) => x !== bindKey && settings.keys[x] === k);
+      const keys = { ...settings.keys, [bindKey]: k };
+      if (clash) keys[clash] = settings.keys[bindKey]; // swap to keep every action reachable
+      setSettings({ keys });
+      setBindKey(null);
+    };
+    window.addEventListener('keydown', on, { once: true });
+    return () => window.removeEventListener('keydown', on);
+  }, [bindKey, settings.keys, setSettings]);
+  const preset = (p: 'beginner' | 'standard' | 'expert') => {
+    if (p === 'beginner') setSettings({ battingAssist: true, touchSwing: 'release', fieldingMode: 'auto', runningMode: 'auto', pitchSpeed: 0.6, difficulty: 2, showLanding: true, touchSensitivity: 0.9 });
+    if (p === 'standard') setSettings({ battingAssist: true, touchSwing: 'release', fieldingMode: 'auto', runningMode: 'auto', pitchSpeed: 0.75, difficulty: 3, showLanding: true, touchSensitivity: 1 });
+    if (p === 'expert') setSettings({ battingAssist: false, touchSwing: 'button', fieldingMode: 'manual', runningMode: 'manual', pitchSpeed: 0.95, difficulty: 4, showLanding: false, touchSensitivity: 1.2 });
+    toast(`操作を「${{ beginner: '初心者', standard: '中級者', expert: '上級者' }[p]}向け」に設定しました`, 'success');
+  };
 
   useEffect(() => {
     getBackend().then((b) => setBackend(b.name)).catch(() => setBackend('利用不可'));
@@ -44,6 +70,7 @@ export function SettingsScreen({ onBack }: { onBack: () => void }) {
               <button key={q} className={`btn small ${settings.quality === q ? 'gold' : 'ghost'}`} onClick={() => set('quality', q)} data-testid={`quality-${q}`}>{{ auto: '自動', low: '低', medium: '中', high: '高', ultra: '最高' }[q]}</button>
             ))}</div>
             <p className="muted small-t">自動：端末性能から選択（この端末の推奨：{{ low: '低', medium: '中', high: '高', ultra: '最高' }[detectQuality()]}）。試合中にフレームレートが低下すると自動で画質を下げます。</p>
+            <p className="muted small-t">すぐ反映：描画解像度・影（有無と解像度）・観客数・大型ビジョンの映像・選手モデルの詳細表示距離。<b>次の試合から反映</b>（再起動が必要）：アンチエイリアス・フィールドのテクスチャ解像度。</p>
             <div className="f" style={{ marginTop: 8 }}>カメラ</div>
             <div className="row">
               <button className={`btn small ${settings.camera === 'catcher' ? 'gold' : 'ghost'}`} onClick={() => set('camera', 'catcher')}>バックネット視点</button>
@@ -80,11 +107,51 @@ export function SettingsScreen({ onBack }: { onBack: () => void }) {
             </div>
             <label className="row small-t" style={{ marginTop: 8 }}><input type="checkbox" checked={!settings.tutorialDone} onChange={(e) => set('tutorialDone', !e.target.checked)} /> 練習モードでチュートリアルを最初に表示</label>
           </div>
+          <div className="panel" data-testid="controls-panel">
+            <h2>操作設定</h2>
+            <div className="f">おすすめ設定</div>
+            <div className="row">
+              <button className="btn small" onClick={() => preset('beginner')} data-testid="preset-beginner">初心者向け</button>
+              <button className="btn small" onClick={() => preset('standard')} data-testid="preset-standard">中級者向け</button>
+              <button className="btn small" onClick={() => preset('expert')} data-testid="preset-expert">上級者向け</button>
+            </div>
+            <div className="f" style={{ marginTop: 8 }}>自分の打撃 / 投球</div>
+            <div className="row">
+              <button className={`btn small ${settings.batMode === 'manual' ? 'gold' : 'ghost'}`} onClick={() => set('batMode', 'manual')}>打撃：手動</button>
+              <button className={`btn small ${settings.batMode === 'auto' ? 'gold' : 'ghost'}`} onClick={() => set('batMode', 'auto')} data-testid="batmode-auto">打撃：オート</button>
+              <button className={`btn small ${settings.pitchMode === 'manual' ? 'gold' : 'ghost'}`} onClick={() => set('pitchMode', 'manual')}>投球：手動</button>
+              <button className={`btn small ${settings.pitchMode === 'auto' ? 'gold' : 'ghost'}`} onClick={() => set('pitchMode', 'auto')} data-testid="pitchmode-auto">投球：オート</button>
+            </div>
+            <p className="muted small-t">オートにするとCPUと同じ判断で打撃・投球し、采配（代打・継投・盗塁など）だけを行えます。守備・走塁は「操作・難易度」で切り替えます。</p>
+            <div className="f" style={{ marginTop: 8 }}>スマホ・タブレットのスイング</div>
+            <div className="row">
+              <button className={`btn small ${settings.touchSwing === 'release' ? 'gold' : 'ghost'}`} onClick={() => set('touchSwing', 'release')} data-testid="touch-release">指を離してスイング</button>
+              <button className={`btn small ${settings.touchSwing === 'button' ? 'gold' : 'ghost'}`} onClick={() => set('touchSwing', 'button')} data-testid="touch-button">ボタンでスイング（移動と分離）</button>
+            </div>
+            <label className="f" style={{ marginTop: 6 }}>カーソル感度 {Math.round(settings.touchSensitivity * 100)}%
+              <input type="range" min={0.5} max={2} step={0.05} value={settings.touchSensitivity} onChange={(e) => set('touchSensitivity', Number(e.target.value))} data-testid="set-sensitivity" /></label>
+            <label className="f" style={{ marginTop: 6 }}>ボタンの大きさ {Math.round(settings.buttonScale * 100)}%
+              <input type="range" min={0.8} max={1.5} step={0.05} value={settings.buttonScale} onChange={(e) => set('buttonScale', Number(e.target.value))} /></label>
+            <label className="row small-t" style={{ marginTop: 6 }}><input type="checkbox" checked={settings.leftHanded} onChange={(e) => set('leftHanded', e.target.checked)} data-testid="set-lefty" /> 左利き用レイアウト（スイングボタンを左側に）</label>
+            <div className="f" style={{ marginTop: 8 }}>キー割り当て（PC）</div>
+            <div className="keygrid">
+              {(Object.keys(DEFAULT_KEYS) as (keyof KeyBindings)[]).map((k) => (
+                <button key={k} className={`btn small ${bindKey === k ? 'gold' : 'ghost'}`} onClick={() => setBindKey(k)} data-testid={`bind-${k}`}>
+                  {{ swing: 'スイング/投球', up: '上', down: '下', left: '左', right: '右', meet: 'ミート', power: '強振', bunt: 'バント', pause: 'ポーズ' }[k]}：{bindKey === k ? 'キーを押す…' : keyLabel(settings.keys[k])}
+                </button>
+              ))}
+            </div>
+            <div className="row" style={{ marginTop: 6 }}>
+              <button className="btn small ghost" onClick={() => setSettings({ keys: { ...DEFAULT_KEYS } })}>キー割り当てを初期化</button>
+              {document.fullscreenEnabled && <button className="btn small ghost" onClick={() => { if (document.fullscreenElement) void document.exitFullscreen(); else void document.documentElement.requestFullscreen?.().catch(() => toast('全画面にできませんでした', 'error')); }}>全画面表示の切替</button>}
+            </div>
+            <p className="muted small-t">ゲームパッド（標準配置）：左スティック/十字キーで移動、A=スイング・投球、X=ミート、Y=強振、B=バント、START=ポーズ。矢印キーとEnterは常に使えます。</p>
+          </div>
           <div className="panel">
             <h2>操作方法</h2>
             <div className="small-t">
               <p><b>PC：</b>マウス移動でミートカーソル／投球コース、クリックかスペースでスイング・投球。矢印キー/WASDでも移動。Z=ミート X=強振 C=バント、1〜9で球種選択、Escでポーズ。</p>
-              <p><b>スマホ・タブレット：</b>画面をドラッグしてカーソル移動、右下のボタンでスイング・投球。横向き推奨。</p>
+              <p><b>スマホ・タブレット：</b>画面をドラッグしてバット（カーソル）を移動し、指を離すとスイング（設定で「ボタンでスイング」に変更可）。右下のボタンでもスイング・投球できます。2本目の指の操作は無視されます。縦・横どちらの向きでも遊べます。</p>
             </div>
           </div>
         </div>
@@ -95,10 +162,22 @@ export function SettingsScreen({ onBack }: { onBack: () => void }) {
           <p className="muted small-t">自動保存：試合終了時・育成時・設定変更時・試合中の各イニング開始時・アプリを閉じる時。ブラウザの履歴/サイトデータを消去すると保存データも消えるため、定期的なバックアップをおすすめします。</p>
           <div className="row">
             <button className="btn" onClick={async () => { const ok = await saveNow(); toast(ok ? '保存しました' : '保存に失敗しました', ok ? 'success' : 'error'); }} data-testid="save-now">今すぐ保存</button>
-            <button className="btn" disabled={!data} onClick={() => { if (!data) return; downloadText(`be3d-slot${data.slot + 1}-${new Date().toISOString().slice(0, 10)}.json`, exportJSON(data)); toast('バックアップファイルを書き出しました', 'success'); }} data-testid="export">バックアップを書き出す（JSON）</button>
+            <button className="btn" disabled={!data} onClick={() => { if (!data) return; downloadText(`be3d-slot${data.slot + 1}-${new Date().toISOString().slice(0, 10)}.json`, exportJSON(data)); set('lastExportAt', Date.now()); toast('バックアップファイルを書き出しました', 'success'); }} data-testid="export">バックアップを書き出す（JSON）</button>
             <button className="btn" onClick={() => fileRef.current?.click()} data-testid="import">バックアップを読み込む</button>
             <button className="btn red" disabled={!data} onClick={() => setConfirmDelete(true)} data-testid="delete-slot">このスロットを削除</button>
           </div>
+          {backups.length > 0 && (
+            <div style={{ marginTop: 10 }} data-testid="backup-list">
+              <div className="f">自動バックアップ（このブラウザ内・最大{backups.length}世代）</div>
+              {backups.map((b) => (
+                <div key={b.key} className="row small-t" style={{ marginTop: 4 }}>
+                  <span className="grow">{new Date(b.updatedAt).toLocaleString('ja-JP')}　{b.summary}{b.ok ? '' : '（破損）'}</span>
+                  <button className="btn small ghost" disabled={!b.ok} onClick={() => setRestore(b)} data-testid="restore-backup">この時点に戻す</button>
+                </div>
+              ))}
+            </div>
+          )}
+          <p className="muted small-t">最後にファイルへ書き出した日時：{settings.lastExportAt ? new Date(settings.lastExportAt).toLocaleString('ja-JP') : 'なし'}</p>
           <input ref={fileRef} type="file" accept="application/json,.json" style={{ display: 'none' }} data-testid="import-file" onChange={async (e) => {
             const f = e.target.files?.[0];
             e.target.value = '';
@@ -117,10 +196,19 @@ export function SettingsScreen({ onBack }: { onBack: () => void }) {
           const ok = await replaceData(d);
           toast(ok ? 'バックアップを読み込みました' : '保存に失敗しました。容量を確認してください', ok ? 'success' : 'error');
         }} />}
+      {restore && <Confirm danger title="バックアップから復元" yesLabel="復元する" message={`現在のスロット${(slot ?? 0) + 1}を ${new Date(restore.updatedAt).toLocaleString('ja-JP')} の状態に戻します。現在の内容は自動バックアップに残ります。よろしいですか？`}
+        onNo={() => setRestore(null)} onYes={async () => {
+          const b = restore; setRestore(null);
+          const r = await readBackup(slot ?? 0, b.key);
+          if (!r.data) { toast(r.error ?? '復元に失敗しました', 'error'); return; }
+          r.data.saveId = data?.saveId; r.data.rev = data?.rev;
+          const ok = await replaceData(r.data);
+          toast(ok ? 'バックアップから復元しました' : '保存に失敗しました', ok ? 'success' : 'error');
+        }} />}
       {confirmDelete && <Confirm danger title="セーブデータの削除" yesLabel="削除する" message={`スロット${(slot ?? 0) + 1}のデータ（チーム・成績・育成選手）を完全に削除します。この操作は取り消せません。必要ならば先にバックアップを書き出してください。`}
         onNo={() => setConfirmDelete(false)} onYes={async () => {
           setConfirmDelete(false);
-          try { await deleteSave(slot ?? 0); closeSlot(); toast('削除しました'); } catch { toast('削除に失敗しました', 'error'); }
+          if (await deleteCurrentSlot()) toast('削除しました');
         }} />}
     </div>
   );

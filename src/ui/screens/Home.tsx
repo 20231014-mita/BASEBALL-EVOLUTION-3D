@@ -27,7 +27,7 @@ export function HomeScreen({ go }: { go: (r: Route) => void }) {
         <Logo logo={t.logo} size={32} />
         <h1>{t.city}{t.name}　<span className="muted small-t">{lg.year}年</span></h1>
         <SaveIndicator />
-        <button className="back" onClick={closeSlot}>タイトル</button>
+        <button className="back" onClick={() => void closeSlot()}>タイトル</button>
       </div>
       <div className="scroll">
         <div className="title-hero" style={{ padding: '2vh 0 2vh' }}>

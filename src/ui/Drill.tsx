@@ -11,6 +11,7 @@ import { audio } from '../game/audio';
 import { useGame } from './store';
 import { Countdown, Modal } from './common';
 import { PitchDiagram } from './cards';
+import { keyAction, usePlayPointer } from './touch';
 
 export type DrillKind = 'derby' | 'batting' | 'pitching' | 'fielding' | 'running' | 'tutorial';
 
@@ -314,34 +315,18 @@ export function Drill({ kind, state, difficulty, pitchMix = 'mixed', maxOuts = 1
   }, [settings, kind]);
 
   // ---------- input ----------
-  const touchStart = useRef<{ x: number; y: number; cx: number; cy: number; k: number } | null>(null);
-  const onPointerMove = (e: React.PointerEvent) => {
-    const v = viewRef.current;
-    if (!v || (phase !== 'bat' && phase !== 'aim' && phase !== 'idle')) return;
-    const batting = phase !== 'aim';
-    if (e.pointerType === 'mouse') {
-      const p = v.screenToPlate(e.clientX, e.clientY);
-      if (!p) return;
-      if (batting) v.cursorPos = p; else v.targetPos = p;
-    } else if (touchStart.current) {
-      const t = touchStart.current;
-      const p = { x: Math.max(-0.6, Math.min(0.6, t.cx + (e.clientX - t.x) * t.k)), y: Math.max(0.15, Math.min(1.5, t.cy - (e.clientY - t.y) * t.k)) };
-      if (batting) v.cursorPos = p; else v.targetPos = p;
-    }
-  };
-  const onPointerDown = (e: React.PointerEvent) => {
-    audio.unlock();
-    const v = viewRef.current;
-    if (!v) return;
-    if (e.pointerType !== 'mouse') {
-      const a = v.screenToPlate(e.clientX, e.clientY);
-      const b = v.screenToPlate(e.clientX + 100, e.clientY);
-      const k = a && b ? Math.abs(b.x - a.x) / 100 * 1.4 : 0.004;
-      const cur = phase === 'aim' ? v.targetPos : v.cursorPos;
-      touchStart.current = { x: e.clientX, y: e.clientY, cx: cur.x, cy: cur.y, k };
-    } else if (phase === 'bat') doSwing();
-    else if (phase === 'aim') { const p = v.screenToPlate(e.clientX, e.clientY); if (p) v.targetPos = p; }
-  };
+  const battingDrill = kind === 'batting' || kind === 'derby' || kind === 'tutorial';
+  const pointer = usePlayPointer({
+    view: () => viewRef.current,
+    batting: () => battingDrill && (phase === 'bat' || phase === 'idle'),
+    aiming: () => phase === 'aim',
+    canSwing: () => phase === 'bat',
+    swing: () => doSwing(),
+    touchSwing: () => settingsRef.current.touchSwing,
+    sensitivity: () => settingsRef.current.touchSensitivity,
+    onFirstInput: () => audio.unlock(),
+  });
+
   const doSwing = () => {
     const v = viewRef.current;
     if (v?.humanSwing(swingModeRef.current) && settingsRef.current.vibration) navigator.vibrate?.(15);
@@ -363,17 +348,19 @@ export function Drill({ kind, state, difficulty, pitchMix = 'mixed', maxOuts = 1
     const onKey = (e: KeyboardEvent) => {
       const v = viewRef.current;
       if (!v) return;
-      if (e.key === 'Escape') { setMenu((x) => { pausedRef.current = !x; return !x; }); return; }
+      if ((e.target as HTMLElement)?.tagName === 'INPUT') return;
+      const act = keyAction(e, settingsRef.current.keys);
+      if (act === 'pause') { setMenu((x) => { pausedRef.current = !x; return !x; }); return; }
       const tgt = phase === 'aim' ? v.targetPos : v.cursorPos;
       const step = 0.04;
-      if (e.key === 'ArrowLeft' || e.key === 'a') tgt.x = Math.max(-0.6, tgt.x - step);
-      if (e.key === 'ArrowRight' || e.key === 'd') tgt.x = Math.min(0.6, tgt.x + step);
-      if (e.key === 'ArrowUp' || e.key === 'w') tgt.y = Math.min(1.5, tgt.y + step);
-      if (e.key === 'ArrowDown' || e.key === 's') tgt.y = Math.max(0.15, tgt.y - step);
-      if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); if (phase === 'bat') doSwing(); else if (phase === 'aim') throwPitch(); }
-      if (e.key === 'z') setSwingMode('meet');
-      if (e.key === 'x') setSwingMode('power');
-      if (e.key === 'c' && kind !== 'derby') setSwingMode('bunt');
+      if (act === 'left') tgt.x = Math.max(-0.6, tgt.x - step);
+      if (act === 'right') tgt.x = Math.min(0.6, tgt.x + step);
+      if (act === 'up') tgt.y = Math.min(1.5, tgt.y + step);
+      if (act === 'down') tgt.y = Math.max(0.15, tgt.y - step);
+      if (act === 'swing') { e.preventDefault(); if (phase === 'bat') doSwing(); else if (phase === 'aim') throwPitch(); }
+      if (act === 'meet') setSwingMode('meet');
+      if (act === 'power') setSwingMode('power');
+      if (act === 'bunt' && kind !== 'derby') setSwingMode('bunt');
       if (phase === 'aim' && /^[1-9]$/.test(e.key)) { const p = m.pitcher.pitches[Number(e.key) - 1]; if (p) setPitchType(p.type); }
     };
     window.addEventListener('keydown', onKey);
@@ -401,8 +388,8 @@ export function Drill({ kind, state, difficulty, pitchMix = 'mixed', maxOuts = 1
     : `盗塁 ${sum.steals}成功/${sum.caught}失敗　進塁 ${sum.extra}`;
 
   return (
-    <div className="match" data-testid="drill-screen">
-      <div ref={host} style={{ position: 'absolute', inset: 0 }} onPointerMove={onPointerMove} onPointerDown={onPointerDown} onPointerUp={(e) => { const was = touchStart.current; touchStart.current = null; if (e.pointerType !== 'mouse' && was && phase === 'bat') doSwing(); }} onPointerCancel={() => { touchStart.current = null; }} />
+    <div className={`match ${settings.leftHanded ? 'lefty' : ''}`} style={{ ['--btn-scale' as string]: settings.buttonScale }} data-testid="drill-screen">
+      <div ref={host} style={{ position: 'absolute', inset: 0 }} onPointerMove={pointer.onPointerMove} onPointerDown={pointer.onPointerDown} onPointerUp={pointer.onPointerUp} onPointerCancel={pointer.onPointerCancel} onLostPointerCapture={pointer.onLostPointerCapture} data-testid="play-area" />
       <div className="hud">
         <div className="sb" style={{ minWidth: 0 }}>
           <div style={{ padding: '4px 8px' }}>

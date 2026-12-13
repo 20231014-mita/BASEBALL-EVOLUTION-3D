@@ -68,8 +68,11 @@ export interface Stadium {
   group: THREE.Group;
   update(time: number, dt: number): void;
   setExcite(v: number): void;
+  /** apply a new quality profile without rebuilding (crowd density, big screen, shadow resolution) */
+  applyQuality(q: QualityProfile): void;
+  crowdCount(): number;
   scoreboard: { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D; tex: THREE.CanvasTexture };
-  screen: { mesh: THREE.Mesh; target: THREE.WebGLRenderTarget | null; textTex: ReturnType<typeof makeCanvasTexture> };
+  screen: { mesh: THREE.Mesh; target: THREE.WebGLRenderTarget; textTex: ReturnType<typeof makeCanvasTexture> };
   sun: THREE.DirectionalLight;
   dispose(): void;
 }
@@ -266,12 +269,14 @@ export function buildStadium(st: StadiumSpec, time: TimeOfDay, q: QualityProfile
         transformed.y += jump + sin(uTime*1.3+ph*20.0)*0.03;
         transformed.x += sin(uTime*2.0+ph*10.0)*0.03;`);
   };
-  const crowd = new THREE.InstancedMesh(crowdGeo, crowdMat, q.crowd);
+  // capacity for the highest quality; lower qualities just draw fewer instances (positions are random, so any prefix is spread evenly)
+  const crowdCap = Math.max(q.crowd, QUALITY.ultra.crowd);
+  const crowd = new THREE.InstancedMesh(crowdGeo, crowdMat, crowdCap);
   const dummy = new THREE.Object3D();
   const col = new THREE.Color();
   let n = 0;
   const palette = crowdColors.length ? crowdColors : ['#ffffff'];
-  for (let k = 0; k < q.crowd * 4 && n < q.crowd; k++) {
+  for (let k = 0; k < crowdCap * 4 && n < crowdCap; k++) {
     const i = Math.floor(Math.random() * (bnd.length - 1));
     const u = Math.random();
     const a = bnd[i];
@@ -295,7 +300,8 @@ export function buildStadium(st: StadiumSpec, time: TimeOfDay, q: QualityProfile
     crowd.setColorAt(n, col);
     n++;
   }
-  crowd.count = n;
+  const crowdPlaced = n;
+  crowd.count = Math.min(n, q.crowd);
   crowd.instanceMatrix.needsUpdate = true;
   if (crowd.instanceColor) crowd.instanceColor.needsUpdate = true;
   crowd.frustumCulled = false;
@@ -355,8 +361,9 @@ export function buildStadium(st: StadiumSpec, time: TimeOfDay, q: QualityProfile
   g.add(sbFrame);
   const screenText = makeCanvasTexture(512, 256);
   track(screenText.tex);
-  const target = q.bigScreen ? track(new THREE.WebGLRenderTarget(512, 288)) : null;
-  const screen = new THREE.Mesh(track(new THREE.PlaneGeometry(30, 16.9)), track(new THREE.MeshBasicMaterial({ map: target ? target.texture : screenText.tex, toneMapped: false })));
+  const target = track(new THREE.WebGLRenderTarget(512, 288));
+  const screenMat = track(new THREE.MeshBasicMaterial({ map: q.bigScreen ? target.texture : screenText.tex, toneMapped: false }));
+  const screen = new THREE.Mesh(track(new THREE.PlaneGeometry(30, 16.9)), screenMat);
   screen.position.set(24, st.fenceHeight + depth * rise + 14, -cfD + 4);
   screen.lookAt(0, 8, 0);
   g.add(screen);
@@ -417,6 +424,17 @@ export function buildStadium(st: StadiumSpec, time: TimeOfDay, q: QualityProfile
     setExcite(v: number) {
       crowdUniforms.uExcite.value = v;
     },
+    applyQuality(nq: QualityProfile) {
+      crowd.count = Math.min(crowdPlaced, nq.crowd);
+      screenMat.map = nq.bigScreen ? target.texture : screenText.tex;
+      screenMat.needsUpdate = true;
+      if (sun.shadow.mapSize.x !== nq.shadowMapSize) {
+        sun.shadow.mapSize.set(nq.shadowMapSize, nq.shadowMapSize);
+        sun.shadow.map?.dispose();
+        sun.shadow.map = null;
+      }
+    },
+    crowdCount: () => crowd.count,
     dispose() {
       for (const d of disposables) d.dispose();
       crowd.dispose();

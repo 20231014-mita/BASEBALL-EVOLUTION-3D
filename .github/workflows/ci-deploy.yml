@@ -1,13 +1,28 @@
 name: CI / Deploy
 
+# Production  = branch `main`            -> https://<user>.github.io/BASEBALL-EVOLUTION-3D/
+# Development = branch DEV_BRANCH below  -> https://<user>.github.io/BASEBALL-EVOLUTION-3D/dev/
+# Both are published together as one GitHub Pages site. The production part is always built from
+# `main` (or from `prod_ref` when run by hand for a rollback), so pushing to the development branch
+# never changes the production game. The two builds keep their save data apart (different IndexedDB).
+
 on:
   push:
     branches: ['**']
   pull_request:
   workflow_dispatch:
+    inputs:
+      prod_ref:
+        description: '本番として公開するブランチ/タグ/コミット（ロールバック用。空欄 = main）'
+        required: false
+        default: ''
 
 permissions:
   contents: read
+
+env:
+  DEV_BRANCH: claude/nice-thompson-85od90
+  SITE_URL: https://20231014-mita.github.io/BASEBALL-EVOLUTION-3D/
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -17,7 +32,7 @@ jobs:
   test:
     name: Typecheck, unit tests, build, browser tests
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -27,11 +42,15 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
+      - name: Dependency audit (production dependencies)
+        run: npm audit --omit=dev --audit-level=high
       - run: npm run build
-      - name: Install Playwright Chromium
-        run: npx playwright install --with-deps chromium
-      - name: Playwright browser tests
+      - name: Install Playwright browsers (Chromium, WebKit, Firefox)
+        run: npx playwright install --with-deps chromium webkit firefox
+      - name: Playwright browser tests (all browsers)
         run: npx playwright test --trace off
+        env:
+          PW_ALL_BROWSERS: '1'
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
@@ -40,17 +59,60 @@ jobs:
             playwright-report
             test-results
           retention-days: 7
-      - name: Upload site artifact
-        if: github.event_name != 'pull_request'
-        uses: actions/upload-pages-artifact@v3
+
+  site:
+    name: Build production + development site
+    needs: test
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref_name == 'claude/nice-thompson-85od90'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Resolve refs
+        id: refs
+        run: |
+          PROD="${{ github.event.inputs.prod_ref }}"
+          if [ -z "$PROD" ]; then
+            if git ls-remote --exit-code --heads "https://github.com/${{ github.repository }}.git" main >/dev/null; then PROD=main; else PROD="$DEV_BRANCH"; echo "::warning::main がまだ無いため、本番にも開発ブランチを使います"; fi
+          fi
+          echo "prod=$PROD" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
         with:
-          path: dist
+          ref: ${{ steps.refs.outputs.prod }}
+          path: prod
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.DEV_BRANCH }}
+          path: devsrc
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build production (main)
+        working-directory: prod
+        run: npm ci && npm run build
+      - name: Build development (/dev/)
+        working-directory: devsrc
+        env:
+          VITE_CHANNEL: dev
+          VITE_SITE_URL: ${{ env.SITE_URL }}dev/
+        run: npm ci && npm run build
+      - name: Assemble site
+        run: |
+          mkdir -p site/dev
+          cp -r prod/dist/. site/
+          cp -r devsrc/dist/. site/dev/
+          echo "prod=$(git -C prod rev-parse --short HEAD) dev=$(git -C devsrc rev-parse --short HEAD)" > site/build.txt
+          cat site/build.txt
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
 
   deploy:
     name: Deploy to GitHub Pages
-    needs: test
-    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/claude/nice-thompson-85od90')
+    needs: site
     runs-on: ubuntu-latest
+    concurrency:
+      group: pages
+      cancel-in-progress: false
     permissions:
       pages: write
       id-token: write

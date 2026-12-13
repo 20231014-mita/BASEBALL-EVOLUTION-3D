@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useGame } from '../store';
 import { Confirm, Logo, Modal } from '../common';
 import { TEAM_TEMPLATES } from '../../core/generate';
-import { listSlots, deleteSave, parseImport, type SaveData, type SlotMeta } from '../../save/db';
+import { CHANNEL, listSlots, deleteSave, parseImport, type SaveData, type SlotMeta } from '../../save/db';
 import { audio } from '../../game/audio';
 
 export function TitleScreen() {
@@ -32,7 +32,7 @@ export function TitleScreen() {
         <div className="title-hero">
           <div className="logo-big">BASEBALL<br />EVOLUTION 3D</div>
           <div className="logo-sub">次世代リアル3D野球</div>
-          <div className="muted small-t" style={{ marginTop: 6 }} data-testid="app-version">Ver {(window as unknown as { __BE3D_VERSION__?: string }).__BE3D_VERSION__}</div>
+          <div className="muted small-t" style={{ marginTop: 6 }} data-testid="app-version">Ver {(window as unknown as { __BE3D_VERSION__?: string }).__BE3D_VERSION__}{CHANNEL === 'dev' && <b className="dev-badge">開発版（データは本番と別に保存）</b>}</div>
         </div>
         <div style={{ maxWidth: 560, margin: '0 auto' }}>
           <div className="panel">

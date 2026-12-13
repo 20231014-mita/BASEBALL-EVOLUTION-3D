@@ -65,6 +65,7 @@ interface TimelinePlayback {
 
 export interface ViewEvents {
   onPlayEvent?: (type: string, text?: string) => void;
+  onContextChange?: (ok: boolean) => void;
 }
 
 export class MatchView {
@@ -135,12 +136,26 @@ export class MatchView {
     this.qualityKey = opts.quality === 'auto' ? detectQuality() : opts.quality;
     this.quality = QUALITY[this.qualityKey];
     this.renderer = new THREE.WebGLRenderer({ antialias: this.quality.antialias, powerPreference: 'high-performance' });
+    this.antialiasAtStart = this.quality.antialias;
+    this.fieldTexAtStart = this.quality.fieldTex;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.quality.pixelRatio));
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.shadowMap.enabled = this.quality.shadows;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.domElement.className = 'game-canvas';
+    // WebGL context loss (GPU reset, backgrounded tab on mobile): pause, then resume when restored
+    this.renderer.domElement.addEventListener('webglcontextlost', (e) => {
+      e.preventDefault();
+      this.contextLost = true;
+      this.events.onContextChange?.(false);
+    });
+    this.renderer.domElement.addEventListener('webglcontextrestored', () => {
+      this.contextLost = false;
+      this.applyQuality(this.qualityKey);
+      this.events.onContextChange?.(true);
+      if (!this.running && !document.hidden) { this.running = true; this.last = performance.now(); this.loop(); }
+    });
     container.appendChild(this.renderer.domElement);
     this.camera = new THREE.PerspectiveCamera(45, 1, 0.1, 2000);
     this.tvCam = new THREE.PerspectiveCamera(14, 16 / 9, 1, 2000);
@@ -211,13 +226,50 @@ export class MatchView {
     this.loop();
   }
 
+  /** antialiasing is fixed when the WebGL context is created */
+  readonly antialiasAtStart: boolean;
+
   setQuality(q: 'auto' | QualityKey) {
     this.autoQuality = q === 'auto';
-    const key = q === 'auto' ? this.qualityKey : q;
+    this.applyQuality(q === 'auto' ? detectQuality() : q);
+  }
+
+  /**
+   * Apply a quality level live: render resolution, shadows (on/off + map size), crowd density,
+   * big-screen live feed, player-model LOD distance. Field texture resolution and antialiasing
+   * need a new WebGL context and take effect from the next match (see needsRestartFor).
+   */
+  applyQuality(key: QualityKey) {
+    const prevShadows = this.quality.shadows;
     this.qualityKey = key;
     this.quality = QUALITY[key];
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.quality.pixelRatio));
+    this.renderer.shadowMap.enabled = this.quality.shadows;
+    this.stadium.applyQuality(this.quality);
+    if (prevShadows !== this.quality.shadows) {
+      // materials must recompile when shadow maps are switched
+      this.scene.traverse((o) => {
+        const mm = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
+        if (Array.isArray(mm)) mm.forEach((x) => { x.needsUpdate = true; }); else if (mm) mm.needsUpdate = true;
+      });
+    }
     this.resize();
+  }
+
+  /** which settings of `key` only take effect after restarting the match */
+  needsRestartFor(key: QualityKey): string[] {
+    const q = QUALITY[key];
+    const out: string[] = [];
+    if (q.antialias !== this.antialiasAtStart) out.push('アンチエイリアス');
+    if (q.fieldTex !== this.fieldTexAtStart) out.push('フィールドのテクスチャ解像度');
+    return out;
+  }
+  readonly fieldTexAtStart: number;
+
+  /** current render stats (for the performance overlay / tests) */
+  stats() {
+    const info = this.renderer.info;
+    return { fps: Math.round(this.fps), quality: this.qualityKey, calls: info.render.calls, triangles: info.render.triangles, geometries: info.memory.geometries, textures: info.memory.textures, crowd: this.stadium.crowdCount(), pixelRatio: this.renderer.getPixelRatio() };
   }
 
   resize() {
@@ -467,8 +519,10 @@ export class MatchView {
   }
 
   // ---------------- main loop ----------------
+  contextLost = false;
   private loop = () => {
     if (!this.running || this.disposed) return;
+    if (this.contextLost) { this.raf = requestAnimationFrame(this.loop); return; }
     this.raf = requestAnimationFrame(this.loop);
     const now = performance.now();
     let dt = (now - this.last) / 1000;
@@ -487,11 +541,12 @@ export class MatchView {
     this.updateCamera(dt);
     if (this.frames % 10 === 0) {
       // distance LOD for player models (zoomed cameras see further at full detail)
-      const lodDist = 55 * (40 / Math.max(10, this.camera.fov));
+      const lodBase = { low: 30, medium: 45, high: 60, ultra: 85 }[this.qualityKey];
+      const lodDist = lodBase * (40 / Math.max(10, this.camera.fov));
       for (const m of this.models.values()) m.setLod(m.root.position.distanceTo(this.camera.position) > lodDist);
     }
     this.stadium.update(this.time, dt);
-    if (this.stadium.screen.target && this.frames % 3 === 0) {
+    if (this.quality.bigScreen && this.frames % 3 === 0) {
       this.tvCam.position.set(-3, 2.2, -10);
       this.tvCam.lookAt(0, 1.2, 0);
       const vis = this.zone.visible;
@@ -514,13 +569,7 @@ export class MatchView {
       this.lowFpsCount = 0;
       const order: QualityKey[] = ['low', 'medium', 'high', 'ultra'];
       const i = order.indexOf(this.qualityKey);
-      if (i > 0) {
-        this.qualityKey = order[i - 1];
-        this.quality = QUALITY[this.qualityKey];
-        this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.quality.pixelRatio));
-        this.renderer.shadowMap.enabled = this.quality.shadows;
-        this.resize();
-      }
+      if (i > 0) this.applyQuality(order[i - 1]);
     }
   }
 
@@ -920,7 +969,7 @@ export class MatchView {
   }
 
   drawScreen(mt: Match, big?: string) {
-    if (this.stadium.screen.target) return;
+    if (this.quality.bigScreen) return;
     const { ctx, tex, canvas } = this.stadium.screen.textTex;
     const g = ctx.createLinearGradient(0, 0, 0, canvas.height);
     g.addColorStop(0, '#0b2a5b');

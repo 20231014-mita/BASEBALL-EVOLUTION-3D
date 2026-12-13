@@ -237,3 +237,15 @@ button.pd-item { cursor: pointer; padding: 4px 8px; font-size: 12px; }
 .pdiag.compact .pd-item, .pitch-sel .pdiag.compact .pd-item { font-size: 10px; padding: 2px 5px; }
 .pdiag.compact .pd-sub { font-size: 9px; }
 .update-banner { position: fixed; left: 50%; bottom: calc(12px + var(--safe-b)); transform: translateX(-50%); z-index: 200; display: flex; gap: 8px; align-items: center; background: rgba(10,16,32,.96); border: 1px solid var(--gold); border-radius: 12px; padding: 8px 12px; font-size: 14px; box-shadow: 0 6px 24px rgba(0,0,0,.5); white-space: nowrap; }
+.update-banner.warn { border-color: var(--red); bottom: calc(64px + var(--safe-b)); white-space: normal; max-width: min(640px, 94vw); }
+.update-banner .wrap { white-space: normal; font-size: 13px; }
+.save-ind.readonly { color: var(--red); }
+.save-time { opacity: .75; font-size: 10px; }
+/* left-handed layout + button size */
+.match .swing-btn { transform: scale(var(--btn-scale, 1)); transform-origin: bottom right; }
+.match .swing-btn:active { transform: scale(calc(var(--btn-scale, 1) * .94)); }
+.match.lefty .controls { flex-direction: row-reverse; }
+.match.lefty .swing-btn { transform-origin: bottom left; }
+.match.lefty .controls .ctl-group:first-child { align-items: flex-end; }
+.keygrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 4px; }
+.dev-badge { margin-left: 8px; color: #241a00; background: var(--gold); padding: 1px 8px; border-radius: 6px; font-size: 11px; }

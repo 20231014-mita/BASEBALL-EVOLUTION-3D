@@ -17,10 +17,11 @@ export function TopBar({ title, onBack, right }: { title: string; onBack?: () =>
 }
 
 export function SaveIndicator() {
-  const { status, data } = useGame();
+  const { status, data, lastSavedAt } = useGame();
   if (!data) return null;
-  const label = status.state === 'pending' || status.state === 'saving' ? '保存中…' : status.state === 'saved' ? '✓ 保存済み' : status.state === 'error' ? '⚠ 保存失敗' : '自動保存';
-  return <span className={`save-ind ${status.state}`} title={status.message} data-testid="save-indicator">{label}</span>;
+  const label = status.state === 'pending' || status.state === 'saving' ? '保存中…' : status.state === 'saved' ? '✓ 保存済み' : status.state === 'error' ? '⚠ 保存失敗' : status.state === 'readonly' ? '⚠ 保存停止中' : '自動保存';
+  const title = [status.message, lastSavedAt ? `最終保存 ${new Date(lastSavedAt).toLocaleString('ja-JP')}` : '未保存'].filter(Boolean).join(' / ');
+  return <span className={`save-ind ${status.state}`} title={title} data-testid="save-indicator">{label}{lastSavedAt && status.state === 'saved' ? <small className="save-time"> {new Date(lastSavedAt).toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' })}</small> : null}</span>;
 }
 
 export function Toasts() {

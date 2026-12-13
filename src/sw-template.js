@@ -1,6 +1,9 @@
 /* BASEBALL EVOLUTION 3D service worker (generated at build time). */
 const VERSION = '__VERSION__';
-const CACHE = 'be3d-' + VERSION;
+const PREFIX = '__PREFIX__';
+const CACHE = PREFIX + VERSION;
+// sub-apps published below this one (the development build under dev/) are not ours to cache
+const SUBAPPS = __SUBAPPS__.map((p) => new URL(p, self.registration.scope).pathname);
 const FILES = __FILES__;
 
 self.addEventListener('install', (e) => {
@@ -14,7 +17,7 @@ self.addEventListener('activate', (e) => {
     // keep the newest previous cache so pages still running the old build can lazy-load their chunks
     caches.keys().then((keys) => {
       const stamp = (k) => parseInt(k.split('-').pop(), 36) || 0;
-      const old = keys.filter((k) => k.startsWith('be3d-') && k !== CACHE).sort((a, b) => stamp(b) - stamp(a));
+      const old = keys.filter((k) => k.startsWith(PREFIX) && (PREFIX === 'be3d-dev-' || !k.startsWith('be3d-dev-')) && k !== CACHE).sort((a, b) => stamp(b) - stamp(a));
       return Promise.all(old.slice(1).map((k) => caches.delete(k)));
     }).then(() => self.clients.claim()),
   );
@@ -25,6 +28,7 @@ self.addEventListener('fetch', (e) => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
+  if (SUBAPPS.some((p) => url.pathname.startsWith(p))) return;
   if (req.mode === 'navigate') {
     // network first for the page so updates arrive; fall back to the cached shell offline
     e.respondWith(

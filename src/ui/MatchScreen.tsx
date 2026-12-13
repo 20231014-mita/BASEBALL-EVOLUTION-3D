@@ -12,6 +12,7 @@ import { MatchView, webglAvailable } from '../game/view';
 import { audio } from '../game/audio';
 import { useGame } from './store';
 import { Countdown, Logo, Modal } from './common';
+import { keyAction, useGamepad, usePlayPointer } from './touch';
 
 export interface MatchExit { finished: boolean; state: MatchState; suspended?: boolean }
 
@@ -205,6 +206,11 @@ export function MatchScreen({ state, title, allowSuspend = true, allowQuit = tru
       return d.throwTarget || d.advance ? d : undefined;
     },
   };
+  // CPU-controlled batting / pitching for the user's side (settings)
+  useEffect(() => {
+    m.s.settings.autoBat = settings.batMode === 'auto' || undefined;
+    m.s.settings.autoPitch = settings.pitchMode === 'auto' || undefined;
+  }, [m, settings.batMode, settings.pitchMode]);
   const humanPitchingNow = () => humanPitching(matchRef.current);
   const swingModeRef = useRef<SwingMode>('meet');
 
@@ -224,6 +230,10 @@ export function MatchScreen({ state, title, allowSuspend = true, allowQuit = tru
     v.baseCam = settings.camera;
     viewRef.current = v;
     v.events.onPlayEvent = (type, text) => { if (text && type !== 'out' && type !== 'safe') setSubtitle(text); };
+    v.events.onContextChange = (ok) => {
+      pausedRef.current = !ok;
+      setSubtitle(ok ? '描画を復旧しました' : 'グラフィックの再初期化中です（自動で再開します）…');
+    };
     (window as unknown as { __be3d?: unknown }).__be3d = { match: m, view: v };
     const run = async () => {
       v.setupAtBat(m);
@@ -307,48 +317,16 @@ export function MatchScreen({ state, title, allowSuspend = true, allowQuit = tru
   }, [settings]);
 
   // ---------------- input ----------------
-  const touchStart = useRef<{ x: number; y: number; cx: number; cy: number; k: number } | null>(null);
-  const onPointerMove = (e: React.PointerEvent) => {
-    const v = viewRef.current;
-    if (!v) return;
-    const batting = phase === 'bat' || (phase === 'idle' && humanBatting(m));
-    const aiming = phase === 'pitchSelect';
-    if (!batting && !aiming) return;
-    if (e.pointerType === 'mouse') {
-      const p = v.screenToPlate(e.clientX, e.clientY);
-      if (!p) return;
-      if (batting) v.cursorPos = p; else v.targetPos = p;
-    } else if (touchStart.current) {
-      const t = touchStart.current;
-      const nx = t.cx + (e.clientX - t.x) * t.k;
-      const ny = t.cy - (e.clientY - t.y) * t.k;
-      const p = { x: Math.max(-0.6, Math.min(0.6, nx)), y: Math.max(0.15, Math.min(1.5, ny)) };
-      if (batting) v.cursorPos = p; else v.targetPos = p;
-    }
-  };
-  const onPointerDown = (e: React.PointerEvent) => {
-    audio.unlock();
-    const v = viewRef.current;
-    if (!v) return;
-    if (e.pointerType !== 'mouse') {
-      const a = v.screenToPlate(e.clientX, e.clientY);
-      const b = v.screenToPlate(e.clientX + 100, e.clientY);
-      const k = a && b ? Math.abs(b.x - a.x) / 100 * 1.4 : 0.004;
-      const cur = phase === 'pitchSelect' ? v.targetPos : v.cursorPos;
-      touchStart.current = { x: e.clientX, y: e.clientY, cx: cur.x, cy: cur.y, k };
-    } else if (phase === 'bat') {
-      doSwing();
-    } else if (phase === 'pitchSelect' && e.button === 0) {
-      const p = v.screenToPlate(e.clientX, e.clientY);
-      if (p) v.targetPos = p;
-    }
-  };
-  // touch: drag the bat, lift the finger to swing
-  const onPointerUp = (e: React.PointerEvent) => {
-    const wasDrag = touchStart.current;
-    touchStart.current = null;
-    if (e.pointerType !== 'mouse' && wasDrag && phase === 'bat') doSwing();
-  };
+  const pointer = usePlayPointer({
+    view: () => viewRef.current,
+    batting: () => phase === 'bat' || (phase === 'idle' && humanBatting(m)),
+    aiming: () => phase === 'pitchSelect',
+    canSwing: () => phase === 'bat',
+    swing: () => doSwing(),
+    touchSwing: () => settingsRef.current.touchSwing,
+    sensitivity: () => settingsRef.current.touchSensitivity,
+    onFirstInput: () => audio.unlock(),
+  });
 
   const doSwing = (mode?: SwingMode) => {
     const v = viewRef.current;
@@ -381,24 +359,26 @@ export function MatchScreen({ state, title, allowSuspend = true, allowQuit = tru
     const onKey = (e: KeyboardEvent) => {
       const v = viewRef.current;
       if (!v) return;
-      if (e.key === 'Escape') { setMenu((x) => (x ? null : 'main')); pausedRef.current = !menu; return; }
+      if ((e.target as HTMLElement)?.tagName === 'INPUT') return;
+      const act = keyAction(e, settingsRef.current.keys);
+      if (act === 'pause') { setMenu((x) => (x ? null : 'main')); pausedRef.current = !menu; return; }
       const step = 0.04;
       const batting = phase === 'bat' || (phase === 'idle' && humanBatting(m));
       const tgt = batting ? v.cursorPos : phase === 'pitchSelect' ? v.targetPos : null;
       if (tgt) {
-        if (e.key === 'ArrowLeft' || e.key === 'a') tgt.x = Math.max(-0.6, tgt.x - step);
-        if (e.key === 'ArrowRight' || e.key === 'd') tgt.x = Math.min(0.6, tgt.x + step);
-        if (e.key === 'ArrowUp' || e.key === 'w') tgt.y = Math.min(1.5, tgt.y + step);
-        if (e.key === 'ArrowDown' || e.key === 's') tgt.y = Math.max(0.15, tgt.y - step);
+        if (act === 'left') tgt.x = Math.max(-0.6, tgt.x - step);
+        if (act === 'right') tgt.x = Math.min(0.6, tgt.x + step);
+        if (act === 'up') tgt.y = Math.min(1.5, tgt.y + step);
+        if (act === 'down') tgt.y = Math.max(0.15, tgt.y - step);
       }
-      if (e.key === ' ' || e.key === 'Enter') {
+      if (act === 'swing') {
         e.preventDefault();
         if (phase === 'bat') doSwing();
         else if (phase === 'pitchSelect') throwPitch();
       }
-      if (e.key === 'z') setSwingMode('meet');
-      if (e.key === 'x') setSwingMode('power');
-      if (e.key === 'c') setSwingMode('bunt');
+      if (act === 'meet') setSwingMode('meet');
+      if (act === 'power') setSwingMode('power');
+      if (act === 'bunt') setSwingMode('bunt');
       if (phase === 'pitchSelect' && /^[1-9]$/.test(e.key)) {
         const p = m.pitcher.pitches[Number(e.key) - 1];
         if (p) setPitchType(p.type);
@@ -406,6 +386,18 @@ export function MatchScreen({ state, title, allowSuspend = true, allowQuit = tru
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
+  });
+
+  useGamepad({
+    move: (dx, dy) => {
+      const v = viewRef.current; if (!v) return;
+      const batting = phase === 'bat' || (phase === 'idle' && humanBatting(m));
+      const t = batting ? v.cursorPos : phase === 'pitchSelect' ? v.targetPos : null;
+      if (t) { t.x = Math.max(-0.6, Math.min(0.6, t.x + dx)); t.y = Math.max(0.15, Math.min(1.5, t.y + dy)); }
+    },
+    swing: () => { if (phase === 'bat') doSwing(); else if (phase === 'pitchSelect') throwPitch(); },
+    pause: () => { setMenu((x) => (x ? null : 'main')); pausedRef.current = !menu; },
+    mode: (mm) => setSwingMode(mm),
   });
 
   const openMenu = (which: typeof menu) => { setMenu(which); pausedRef.current = !!which; };
@@ -418,7 +410,7 @@ export function MatchScreen({ state, title, allowSuspend = true, allowQuit = tru
 
   if (noGL) {
     return (
-      <div className="screen" style={{ alignItems: 'center', justifyContent: 'center', padding: 24, textAlign: 'center' }}>
+      <div className="screen" data-testid="nogl" style={{ alignItems: 'center', justifyContent: 'center', padding: 24, textAlign: 'center' }}>
         <h2>3D表示を開始できません</h2>
         <p className="muted">お使いのブラウザまたは端末でWebGLが無効になっています。<br />最新のChrome / Safari / Edge / Firefoxをご利用いただくか、ブラウザ設定でハードウェアアクセラレーションを有効にしてください。</p>
         <p className="muted">試合はシミュレーションで進めることができます。</p>
@@ -441,8 +433,8 @@ export function MatchScreen({ state, title, allowSuspend = true, allowQuit = tru
   const defTg = m.def;
 
   return (
-    <div className="match" data-testid="match-screen">
-      <div ref={host} style={{ position: 'absolute', inset: 0 }} onPointerMove={onPointerMove} onPointerDown={onPointerDown} onPointerUp={onPointerUp} onPointerCancel={() => { touchStart.current = null; }} />
+    <div className={`match ${settings.leftHanded ? 'lefty' : ''}`} style={{ ['--btn-scale' as string]: settings.buttonScale }} data-testid="match-screen">
+      <div ref={host} style={{ position: 'absolute', inset: 0 }} onPointerMove={pointer.onPointerMove} onPointerDown={pointer.onPointerDown} onPointerUp={pointer.onPointerUp} onPointerCancel={pointer.onPointerCancel} onLostPointerCapture={pointer.onLostPointerCapture} data-testid="play-area" />
       <div className="hud">
         {/* scoreboard */}
         <div className="sb" data-testid="scoreboard">

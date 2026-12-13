@@ -31,6 +31,8 @@ function serviceWorker(): Plugin {
       const version = `${pkg.version}-${Date.now().toString(36)}`;
       const src = readFileSync('src/sw-template.js', 'utf8')
         .replace('__VERSION__', version)
+        .replace('__PREFIX__', process.env.VITE_CHANNEL === 'dev' ? 'be3d-dev-' : 'be3d-')
+        .replace('__SUBAPPS__', JSON.stringify(process.env.VITE_CHANNEL === 'dev' ? [] : ['./dev/']))
         .replace('__FILES__', JSON.stringify([...files].sort(), null, 0));
       this.emitFile({ type: 'asset', fileName: 'sw.js', source: src });
     },
