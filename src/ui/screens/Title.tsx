@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useGame } from '../store';
 import { Confirm, Logo, Modal } from '../common';
 import { TEAM_TEMPLATES } from '../../core/generate';
-import { listSlots, deleteSave, parseImport, type SlotMeta } from '../../save/db';
+import { listSlots, deleteSave, parseImport, type SaveData, type SlotMeta } from '../../save/db';
 import { audio } from '../../game/audio';
 
 export function TitleScreen() {
@@ -11,6 +11,7 @@ export function TitleScreen() {
   const [pickTeam, setPickTeam] = useState<number | null>(null);
   const [del, setDel] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
+  const [pendingImport, setPendingImport] = useState<SaveData | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const importSlot = useRef(0);
   const refresh = () => listSlots().then(setSlots).catch(() => setSlots([null, null, null]));
@@ -57,9 +58,14 @@ export function TitleScreen() {
         const p = parseImport(await f.text());
         if (p.error || !p.data) { toast(p.error ?? '読み込み失敗', 'error'); return; }
         p.data.slot = importSlot.current;
+        if (slots?.[importSlot.current]) { setPendingImport(p.data); return; }
         const ok = await replaceData(p.data);
         toast(ok ? 'バックアップを読み込みました' : '保存に失敗しました', ok ? 'success' : 'error');
       }} />
+      {pendingImport && (
+        <Confirm title="バックアップの読み込み" danger yesLabel="上書きする" message={`スロット${pendingImport.slot + 1}の既存データを、読み込んだバックアップで上書きします。よろしいですか？`}
+          onNo={() => setPendingImport(null)} onYes={async () => { const d = pendingImport; setPendingImport(null); const ok = await replaceData(d); toast(ok ? 'バックアップを読み込みました' : '保存に失敗しました', ok ? 'success' : 'error'); }} />
+      )}
       {pickTeam !== null && (
         <Modal title="担当する球団を選んでください" onClose={() => setPickTeam(null)}>
           <p className="muted small-t">チーム名・ロゴ・ユニフォームは後から「チーム編成」で自由に変更できます。</p>

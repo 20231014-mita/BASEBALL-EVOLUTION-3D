@@ -21,6 +21,7 @@ test('タイトル → 新規ゲーム → ホーム、オートセーブとリ�
 });
 
 test('オープン戦：3D試合が進行し、中断保存・リロード後に再開できる', async ({ page }) => {
+  test.setTimeout(180_000);
   await newGame(page);
   await page.getByTestId('menu-exhibition').click();
   await page.getByTestId('inn-1').click();
@@ -28,8 +29,13 @@ test('オープン戦：3D試合が進行し、中断保存・リロード後に
   await expect(page.getByTestId('match-screen')).toBeVisible();
   await expect(page.locator('[data-testid=match-screen] canvas.game-canvas')).toBeVisible();
   await expect(page.getByTestId('scoreboard')).toBeVisible();
-  await playInputs(page, 25_000);
-  const info = await matchInfo(page);
+  // play until at least 3 pitches were thrown (slow software-GL CI machines need more time)
+  const deadline = Date.now() + 90_000;
+  let info = await matchInfo(page);
+  while ((!info || info.pitches <= 2) && Date.now() < deadline) {
+    await playInputs(page, 5_000);
+    info = await matchInfo(page);
+  }
   expect(info).not.toBeNull();
   expect(info!.pitches).toBeGreaterThan(2);
   // suspend
