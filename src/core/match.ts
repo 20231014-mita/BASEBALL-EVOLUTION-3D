@@ -2,6 +2,7 @@
 // saved mid-game and restored exactly.
 import { type Defender, type PlayOutcome, defensiveSpots } from './play';
 import { STADIUMS } from './field';
+import { rollConditions, type Weather, type Wind } from './weather';
 import { Rng, uid } from './rng';
 import {
   type BatStats, type Difficulty, type FieldPos, type LineupSlot, type PitStats, type Player, type Position, type Team,
@@ -48,6 +49,11 @@ export interface MatchSettings {
   /** the user's at-bats / pitches are decided by the CPU (user still manages) */
   autoBat?: boolean;
   autoPitch?: boolean;
+  /** decided when the match is created (see core/weather) */
+  weather?: Weather;
+  wind?: Wind;
+  /** wind effects switched off in the player's settings */
+  noWind?: boolean;
 }
 
 export interface MatchState {
@@ -66,6 +72,8 @@ export interface MatchState {
   score: { away: number; home: number };
   over: boolean;
   winner?: Side | 'tie';
+  /** the game ended on a walk-off (サヨナラ) */
+  walkoff?: boolean;
   log: { inning: number; half: 'top' | 'bottom'; text: string }[];
   rng: number;
   resp: Record<string, string>; // runner id -> responsible pitcher id
@@ -119,12 +127,17 @@ export function createMatch(opts: {
   const ids = new Set([...opts.away.roster, ...opts.home.roster]);
   const players: Record<string, Player> = {};
   for (const id of ids) if (opts.players[id]) players[id] = structuredClone(opts.players[id]);
+  const seed = opts.seed ?? Math.floor(Math.random() * 2 ** 31);
+  if (!opts.settings.weather || !opts.settings.wind) {
+    const c = rollConditions(seed, opts.settings.stadium);
+    opts = { ...opts, settings: { ...opts.settings, weather: opts.settings.weather ?? c.weather, wind: opts.settings.wind ?? c.wind } };
+  }
   const st: MatchState = {
     id: uid('m'), version: MATCH_VERSION, settings: opts.settings,
     away: makeTeamGame(opts.away, players, opts.settings.dh, opts.awayControl, opts.awayStarter),
     home: makeTeamGame(opts.home, players, opts.settings.dh, opts.homeControl, opts.homeStarter),
     players, inning: 1, half: 'top', outs: 0, balls: 0, strikes: 0, bases: [null, null, null],
-    score: { away: 0, home: 0 }, over: false, log: [], rng: opts.seed ?? Math.floor(Math.random() * 2 ** 31),
+    score: { away: 0, home: 0 }, over: false, log: [], rng: seed,
     resp: {}, unearned: [], record: { leader: null, potW: { away: undefined, home: undefined }, potL: { away: undefined, home: undefined } },
     humanPitchLog: [], humanSwingLog: [], pitchesThisAB: 0, playIndex: 0,
   };
@@ -528,6 +541,7 @@ export class Match {
     const s = this.s;
     s.over = true;
     s.winner = winner;
+    if (walkoff) s.walkoff = true;
     const rec = s.record;
     if (winner !== 'tie') {
       const loser: Side = winner === 'away' ? 'home' : 'away';

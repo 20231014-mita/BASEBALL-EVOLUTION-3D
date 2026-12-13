@@ -13,6 +13,10 @@ import { audio } from '../game/audio';
 import { useGame } from './store';
 import { Countdown, Logo, Modal } from './common';
 import { keyAction, useGamepad, usePlayPointer } from './touch';
+import { STADIUMS } from '../core/field';
+import { WEATHER_LABEL, windLabel } from '../core/weather';
+
+const WEATHER_ICON = { clear: '☀', cloudy: '☁', rain: '☂' } as const;
 
 export interface MatchExit { finished: boolean; state: MatchState; suspended?: boolean }
 
@@ -217,6 +221,13 @@ export function MatchScreen({ state, title, allowSuspend = true, allowQuit = tru
     m.s.settings.autoBat = settings.batMode === 'auto' || undefined;
     m.s.settings.autoPitch = settings.pitchMode === 'auto' || undefined;
   }, [m, settings.batMode, settings.pitchMode]);
+  // weather preference (fixed for the match once the 3D scene is built) and wind on/off
+  const weatherApplied = useRef(false);
+  if (!weatherApplied.current) {
+    weatherApplied.current = true;
+    if (settings.weather !== 'auto' && !STADIUMS[m.s.settings.stadium]?.dome) m.s.settings.weather = settings.weather;
+  }
+  useEffect(() => { m.s.settings.noWind = !settings.wind || undefined; }, [m, settings.wind]);
   const humanPitchingNow = () => humanPitching(matchRef.current);
   const swingModeRef = useRef<SwingMode>('meet');
 
@@ -227,7 +238,7 @@ export function MatchScreen({ state, title, allowSuspend = true, allowQuit = tru
     audio.unlock();
     audio.startCrowd();
     const v = new MatchView(host.current, {
-      quality: settings.quality, time: m.s.settings.time, stadium: m.s.settings.stadium,
+      quality: settings.quality, time: m.s.settings.time, stadium: m.s.settings.stadium, weather: m.s.settings.weather,
       crowdColors: [m.s.home.colors.secondary, m.s.home.colors.primary, m.s.away.colors.secondary],
     });
     v.pitchSpeed = settings.pitchSpeed;
@@ -468,6 +479,10 @@ export function MatchScreen({ state, title, allowSuspend = true, allowQuit = tru
           <div className="muted">防{era(ps).toFixed(2)} 疲労{Math.round(m.pitcherFatigue() * 100)}%</div>
           {pitcher.pit && <div className="hud-grades"><span><b>{pitcher.pit.velocity}</b>km</span><span>コ<Grade v={pitcher.pit.control} size={15} /></span><span>ス<Grade v={pitcher.pit.stamina} size={15} /></span></div>}
           {pitchInfo && <div className="gold-t" data-testid="pitch-info">{pitchInfo}</div>}
+          <div className="wx muted" data-testid="weather">
+            {STADIUMS[s.settings.stadium]?.dome ? 'ドーム' : WEATHER_ICON[s.settings.weather ?? 'clear'] + ' ' + WEATHER_LABEL[s.settings.weather ?? 'clear']}
+            {' ／ 風 '}{windLabel(s.settings.noWind ? undefined : s.settings.wind, !!STADIUMS[s.settings.stadium]?.dome)}
+          </div>
         </div>
         <button className="btn ghost small menu-btn" onClick={() => openMenu('main')} data-testid="pause">Ⅱ メニュー</button>
         {banner && <div className={`banner ${banner.small ? 'small' : ''}`} data-testid="banner">{banner.text}</div>}

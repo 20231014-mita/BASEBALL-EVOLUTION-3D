@@ -1,6 +1,8 @@
 import type { Route } from '../App';
 import { useGame } from '../store';
-import { Logo, SaveIndicator } from '../common';
+import { Logo, SaveIndicator, downloadText } from '../common';
+import { exportJSON } from '../../save/db';
+import { needsBackupReminder } from '../../save/reminder';
 import { userTeam } from '../../core/season';
 
 const TILES: { r: Route; title: string; sub: string; icon: string; primary?: boolean }[] = [
@@ -17,7 +19,7 @@ const TILES: { r: Route; title: string; sub: string; icon: string; primary?: boo
 ];
 
 export function HomeScreen({ go }: { go: (r: Route) => void }) {
-  const { data, closeSlot } = useGame();
+  const { data, closeSlot, settings, setSettings, toast } = useGame();
   const lg = data!.league;
   const t = userTeam(lg);
   const sus = data!.suspended;
@@ -38,6 +40,23 @@ export function HomeScreen({ go }: { go: (r: Route) => void }) {
             <div className="row">
               <div className="grow">中断中の試合があります：{sus.state.away.short} {sus.state.score.away} - {sus.state.score.home} {sus.state.home.short}（{sus.state.inning}回{sus.state.half === 'top' ? '表' : '裏'}）</div>
               <button className="btn gold small" data-testid="resume-suspended" onClick={() => go(sus.kind === 'exhibition' ? 'exhibition' : sus.kind === 'career' ? 'career' : sus.kind === 'manager' ? 'manager' : 'season')}>再開する</button>
+            </div>
+          </div>
+        )}
+        {needsBackupReminder(data!.playSeconds, settings.lastExportAt, settings.backupSnoozeUntil, Date.now()) && (
+          <div className="panel" style={{ maxWidth: 980, margin: '0 auto 12px' }} data-testid="backup-reminder">
+            <div className="row">
+              <div className="grow small-t">💾 {settings.lastExportAt ? `最後のバックアップ書き出しから${Math.floor((Date.now() - settings.lastExportAt) / 86400000)}日たちました。` : 'まだバックアップファイルを書き出していません。'}ブラウザのデータ消去に備えて、ファイルに書き出しておくと安心です。</div>
+              <button className="btn gold small" data-testid="backup-now" onClick={() => {
+                try {
+                  downloadText(`be3d-slot${data!.slot + 1}-${new Date().toISOString().slice(0, 10)}.json`, exportJSON(data!));
+                  setSettings({ lastExportAt: Date.now() });
+                  toast('バックアップファイルを書き出しました', 'success');
+                } catch (e) {
+                  toast(`書き出しに失敗しました：${(e as Error).message}`, 'error');
+                }
+              }}>今すぐ書き出す</button>
+              <button className="btn ghost small" data-testid="backup-later" onClick={() => setSettings({ backupSnoozeUntil: Date.now() + 7 * 86400000 })}>7日後に通知</button>
             </div>
           </div>
         )}

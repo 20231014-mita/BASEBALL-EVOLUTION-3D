@@ -37,6 +37,16 @@ const G = {
   chestPad: new THREE.BoxGeometry(0.36, 0.42, 0.08),
   shinGuard: new THREE.BoxGeometry(0.12, 0.36, 0.1),
   shadow: new THREE.CircleGeometry(0.42, 16),
+  // equipment details
+  helmetBrim: new THREE.CylinderGeometry(0.14, 0.14, 0.012, 14, 1, false, -Math.PI / 2, Math.PI),
+  earFlap: new THREE.SphereGeometry(0.07, 10, 8, 0, Math.PI * 2, 0, Math.PI / 2),
+  gloveThumb: new THREE.CapsuleGeometry(0.022, 0.07, 3, 6),
+  gloveWeb: new THREE.BoxGeometry(0.07, 0.06, 0.012),
+  mitt: new THREE.SphereGeometry(0.105, 12, 10),
+  maskBar: new THREE.BoxGeometry(0.19, 0.012, 0.012),
+  maskPad: new THREE.BoxGeometry(0.2, 0.05, 0.05),
+  batKnob: new THREE.CylinderGeometry(0.022, 0.022, 0.018, 10),
+  batGrip: new THREE.CylinderGeometry(0.0165, 0.0155, 0.24, 8),
 };
 
 const matCache = new Map<string, THREE.Material>();
@@ -55,6 +65,7 @@ interface Joint { obj: THREE.Object3D; target: THREE.Euler }
 
 export class PlayerModel {
   private details: THREE.Object3D[] = [];
+  readonly role: 'fielder' | 'batter' | 'catcher' | 'umpire' | 'runner' | 'pitcher' | undefined;
   private lodFar = false;
   root = new THREE.Group();
   body = new THREE.Group(); // allows whole-body tilt (dive / slide)
@@ -67,7 +78,7 @@ export class PlayerModel {
   hipR = new THREE.Group(); knR = new THREE.Group();
   bat: THREE.Mesh | null = null;
   glove: THREE.Mesh | null = null;
-  helmet: THREE.Mesh | null = null;
+  helmet: THREE.Object3D | null = null;
   cap: THREE.Group | null = null;
   gear: THREE.Object3D[] = [];
   anim: Anim = 'idle';
@@ -87,6 +98,7 @@ export class PlayerModel {
     const ap = opts.appearance ?? { skin: 0, hair: 0, height: 180, build: 1, beard: false };
     this.scale = ap.height / 180;
     this.lefty = !!opts.lefty;
+    this.role = opts.role;
     const umpire = opts.role === 'umpire';
     const shirt = mat(umpire ? '#1c1c22' : style.primary, 0.8);
     const sleeve = mat(umpire ? '#1c1c22' : style.secondary, 0.8);
@@ -220,10 +232,22 @@ export class PlayerModel {
 
   giveGlove(color = '#7a4a22') {
     if (this.glove) return;
-    this.glove = new THREE.Mesh(G.glove, mat(color, 0.7));
-    this.glove.scale.set(1, 1.2, 0.7);
+    // catchers wear a round mitt; everybody else a glove with thumb and webbing
+    const catcher = this.role === 'catcher';
+    this.glove = new THREE.Mesh(catcher ? G.mitt : G.glove, mat(color, 0.7));
+    this.glove.scale.set(1, catcher ? 1.05 : 1.2, 0.7);
     this.glove.position.set(0, -0.4, -0.02);
     this.glove.castShadow = true;
+    const dark = mat('#3b2412', 0.8);
+    const thumb = new THREE.Mesh(G.gloveThumb, mat(color, 0.7));
+    thumb.position.set(this.lefty ? -0.07 : 0.07, -0.02, -0.02);
+    thumb.rotation.z = this.lefty ? 0.5 : -0.5;
+    this.glove.add(thumb);
+    if (!catcher) {
+      const web = new THREE.Mesh(G.gloveWeb, dark);
+      web.position.set(this.lefty ? -0.035 : 0.035, 0.06, -0.03);
+      this.glove.add(web);
+    }
     this.gloveHand().add(this.glove);
   }
   removeGlove() {
@@ -233,6 +257,13 @@ export class PlayerModel {
     if (this.bat) return;
     this.bat = new THREE.Mesh(G.bat, mat('#c89b5c', 0.5));
     this.bat.castShadow = true;
+    // knob and grip tape at the handle end (the thin end is at -y)
+    const knob = new THREE.Mesh(G.batKnob, mat('#5a3a1e', 0.6));
+    knob.position.y = -0.43;
+    this.bat.add(knob);
+    const grip = new THREE.Mesh(G.batGrip, mat('#1c1c1c', 0.9));
+    grip.position.y = -0.3;
+    this.bat.add(grip);
     // held in the top hand; points up
     this.bat.position.set(0, -0.36, 0);
     this.bat.geometry.translate(0, 0, 0);
@@ -247,9 +278,28 @@ export class PlayerModel {
     if (this.bat) { (this.bat.userData.holder as THREE.Object3D).parent?.remove(this.bat.userData.holder); this.bat = null; }
   }
   setHelmet(on: boolean, color: string) {
+    // the ear flap must face the pitcher: rebuild when a switch-hitter changes sides
+    if (on && this.helmet && this.helmet.userData.lefty !== this.lefty) this.setHelmet(false, color);
     if (on && !this.helmet) {
-      this.helmet = new THREE.Mesh(G.helmet, mat(color, 0.25, 0.2));
-      this.helmet.position.y = 0.075;
+      const shell = mat(color, 0.25, 0.2);
+      const h = new THREE.Group();
+      const dome = new THREE.Mesh(G.helmet, shell);
+      dome.position.y = 0.075;
+      h.add(dome);
+      const brim = new THREE.Mesh(G.helmetBrim, shell);
+      brim.position.set(0, 0.035, -0.02);
+      brim.scale.set(0.9, 1, 1.25);
+      h.add(brim);
+      if (this.role !== 'catcher') {
+        // ear flap on the side that faces the pitcher (left ear for a right-handed batter)
+        const flap = new THREE.Mesh(G.earFlap, shell);
+        flap.rotation.z = this.lefty ? -Math.PI / 2 : Math.PI / 2;
+        flap.position.set(this.lefty ? 0.105 : -0.105, 0.0, 0.0);
+        flap.scale.set(1, 0.6, 1.1);
+        h.add(flap);
+      }
+      h.userData.lefty = this.lefty;
+      this.helmet = h;
       this.head.add(this.helmet);
       if (this.cap) this.cap.visible = false;
     } else if (!on && this.helmet) {
@@ -260,8 +310,23 @@ export class PlayerModel {
   }
   private addCatcherGear(style: UniformStyle) {
     const gear = mat('#222', 0.5);
-    const mask = new THREE.Mesh(G.mask, gear);
-    mask.position.set(0, 0.06, -0.11);
+    // mask: padded frame with a cage of bars in front of the face
+    const mask = new THREE.Group();
+    mask.position.set(0, 0.02, -0.12);
+    for (const y of [0.09, -0.09]) {
+      const padM = new THREE.Mesh(G.maskPad, mat('#3a2a1e', 0.9));
+      padM.position.set(0, y, 0.02);
+      mask.add(padM);
+    }
+    for (let i = 0; i < 5; i++) {
+      const bar = new THREE.Mesh(G.maskBar, gear);
+      bar.position.set(0, -0.07 + i * 0.035, -0.015);
+      mask.add(bar);
+    }
+    const vbar = new THREE.Mesh(G.maskBar, gear);
+    vbar.rotation.z = Math.PI / 2;
+    vbar.position.z = -0.016;
+    mask.add(vbar);
     this.head.add(mask);
     const pad = new THREE.Mesh(G.chestPad, mat(style.secondary, 0.6));
     pad.position.set(0, 0.28, -0.13);

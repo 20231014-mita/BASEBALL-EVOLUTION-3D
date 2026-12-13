@@ -184,8 +184,8 @@ export const DIFFICULTY_LABEL: Record<Difficulty, string> = {
   1: '初心者', 2: 'イージー', 3: 'ノーマル', 4: 'ハード', 5: 'エキスパート',
 };
 
-export type TimeOfDay = 'day' | 'evening' | 'night';
-export const TIME_LABEL: Record<TimeOfDay, string> = { day: '昼', evening: '夕方', night: 'ナイター' };
+export type TimeOfDay = 'morning' | 'day' | 'evening' | 'night';
+export const TIME_LABEL: Record<TimeOfDay, string> = { morning: '朝', day: '昼', evening: '夕方', night: 'ナイター' };
 
 /** 弾道 (1-4). Older saves have none: derive it from power. */
 export function trajOf(p: Player): number {

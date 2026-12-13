@@ -1,5 +1,6 @@
 // Main 3D match view: renders the ballpark and players, plays back pitches and play timelines.
 import * as THREE from 'three';
+import { envOf, type Weather } from '../core/weather';
 import { STADIUMS, BASES, DEFAULT_SPOTS, sprayAngle, horizDist } from '../core/field';
 import type { Match, MatchState, TeamGame } from '../core/match';
 import { type PitchTrajectory, ZONE, positionAt, type Sample, simulateBattedBall } from '../core/physics';
@@ -8,7 +9,7 @@ import { batGeom, batterSide, cursorRadius } from '../core/batting';
 import type { ActorTrack, Timeline } from '../core/play';
 import type { FieldPos, Player, TimeOfDay } from '../core/types';
 import { PlayerModel, type Anim } from './player3d';
-import { QUALITY, type QualityProfile, buildStadium, type Stadium } from './stadium';
+import { QUALITY, type QualityProfile, buildStadium, skyFor, type Stadium } from './stadium';
 import { audio } from './audio';
 import { drawLogo } from './textures';
 
@@ -130,7 +131,7 @@ export class MatchView {
   private slow = 1;
   disposed = false;
 
-  constructor(container: HTMLElement, opts: { quality: 'auto' | QualityKey; time: TimeOfDay; stadium: number; crowdColors: string[] }) {
+  constructor(container: HTMLElement, opts: { quality: 'auto' | QualityKey; time: TimeOfDay; stadium: number; crowdColors: string[]; weather?: Weather }) {
     this.container = container;
     this.autoQuality = opts.quality === 'auto';
     this.qualityKey = opts.quality === 'auto' ? detectQuality() : opts.quality;
@@ -160,9 +161,11 @@ export class MatchView {
     this.camera = new THREE.PerspectiveCamera(45, 1, 0.1, 2000);
     this.tvCam = new THREE.PerspectiveCamera(14, 16 / 9, 1, 2000);
     const st = STADIUMS[opts.stadium] ?? STADIUMS[0];
-    this.stadium = buildStadium(st, opts.time, this.quality, opts.crowdColors);
+    const weather = opts.weather ?? 'clear';
+    this.stadium = buildStadium(st, opts.time, this.quality, opts.crowdColors, weather);
     this.scene.add(this.stadium.group);
-    this.scene.fog = new THREE.Fog(opts.time === 'night' ? 0x0b1224 : opts.time === 'evening' ? 0x7a5a5a : 0xcfe2f7, 300, 1400);
+    const sky = skyFor(opts.time, weather, !!st.dome);
+    this.scene.fog = new THREE.Fog(sky.fog, weather === 'rain' && !st.dome ? 140 : 300, weather === 'rain' && !st.dome ? 700 : 1400);
     this.renderer.toneMappingExposure = opts.time === 'night' ? 1.05 : 1.0;
     // umpire
     this.umpire = new PlayerModel({ primary: '#222', secondary: '#111', accent: '#fff' }, { role: 'umpire' });
@@ -546,7 +549,7 @@ export class MatchView {
       for (const m of this.models.values()) m.setLod(m.root.position.distanceTo(this.camera.position) > lodDist);
     }
     this.stadium.update(this.time, dt);
-    if (this.quality.bigScreen && this.frames % 3 === 0) {
+    if (this.quality.bigScreen && this.stadium.hasScreen && this.frames % 3 === 0) {
       this.tvCam.position.set(-3, 2.2, -10);
       this.tvCam.lookAt(0, 1.2, 0);
       const vis = this.zone.visible;
@@ -724,7 +727,7 @@ export class MatchView {
 
   /** Short foul-ball flight after contact */
   playFoul(c: ContactResult): Promise<void> {
-    const f = simulateBattedBall(c.start, c.velocity, c.spin, STADIUMS[this.state?.settings.stadium ?? 0] ?? STADIUMS[0], 2.2);
+    const f = simulateBattedBall(c.start, c.velocity, c.spin, STADIUMS[this.state?.settings.stadium ?? 0] ?? STADIUMS[0], 2.2, this.state ? envOf(this.state.settings) : undefined);
     const tl: Timeline = { duration: Math.min(1.6, f.endT), ball: f.samples, actors: [], events: [{ t: 0.05, type: 'foul' }] };
     const keep = this.camMode;
     return this.playTimelineKeepCam(tl).then(() => { this.setCamera(keep === 'play' ? this.baseCam : keep); });

@@ -89,8 +89,8 @@ export function ExhibitionScreen({ onBack }: { onBack: () => void }) {
             <div className="f" style={{ marginTop: 8 }}>CPUの強さ</div>
             <div className="row">{([1, 2, 3, 4, 5] as Difficulty[]).map((n) => <button key={n} className={`btn small ${diff === n ? 'gold' : 'ghost'}`} onClick={() => setDiff(n)}>{DIFFICULTY_LABEL[n]}</button>)}</div>
             <div className="row" style={{ marginTop: 8 }}>
-              <label className="f grow">球場<select value={stadium} onChange={(e) => setStadium(Number(e.target.value))}>{STADIUMS.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
-              <label className="f grow">時間帯<select value={time} onChange={(e) => setTime(e.target.value as TimeOfDay)}>{(['day', 'evening', 'night'] as TimeOfDay[]).map((t) => <option key={t} value={t}>{TIME_LABEL[t]}</option>)}</select></label>
+              <label className="f grow">球場<select value={stadium} onChange={(e) => setStadium(Number(e.target.value))} data-testid="stadium-select">{STADIUMS.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
+              <label className="f grow">時間帯<select value={time} onChange={(e) => setTime(e.target.value as TimeOfDay)} data-testid="time-select">{(['morning', 'day', 'evening', 'night'] as TimeOfDay[]).map((t) => <option key={t} value={t}>{TIME_LABEL[t]}</option>)}</select></label>
             </div>
             <label className="row small-t" style={{ marginTop: 8 }}><input type="checkbox" checked={dh} onChange={(e) => setDh(e.target.checked)} /> DH制</label>
             <div className="f" style={{ marginTop: 8 }}>操作</div>

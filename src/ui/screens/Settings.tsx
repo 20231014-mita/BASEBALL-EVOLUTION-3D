@@ -77,6 +77,12 @@ export function SettingsScreen({ onBack }: { onBack: () => void }) {
               <button className={`btn small ${settings.camera === 'tv' ? 'gold' : 'ghost'}`} onClick={() => set('camera', 'tv')}>センター（中継）視点</button>
             </div>
             <Toggle k="skipCutscenes" label="演出を短縮（試合前演出のスキップ・プレー倍速）" />
+            <div className="f" style={{ marginTop: 8 }}>天候（次の試合から）</div>
+            <div className="row">{(['auto', 'clear', 'cloudy', 'rain'] as Settings['weather'][]).map((w) => (
+              <button key={w} className={`btn small ${settings.weather === w ? 'gold' : 'ghost'}`} onClick={() => set('weather', w)} data-testid={`weather-${w}`}>{{ auto: '自動（試合ごとに変化）', clear: '晴れ', cloudy: 'くもり', rain: '雨' }[w]}</button>
+            ))}</div>
+            <label className="row small-t" style={{ marginTop: 6 }}><input type="checkbox" checked={settings.wind} onChange={(e) => set('wind', e.target.checked)} data-testid="set-wind" /> 風の影響（打球が風に流される。ドームは常に無風）</label>
+            <p className="muted small-t">雨の日はグラウンドがぬれて打球が弾みにくく、転がりにくくなります。</p>
           </div>
           <div className="panel">
             <h2>サウンド</h2>

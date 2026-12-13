@@ -183,3 +183,16 @@ describe('save system', () => {
     expect(r.error).toMatch(/新しいバージョン/);
   });
 });
+
+describe('backup reminder', () => {
+  test('asks after 1h of play with no export, 14 days after the last export, and respects snooze', async () => {
+    const { needsBackupReminder } = await import('../../src/save/reminder');
+    const day = 86400000;
+    const now = 100 * day;
+    expect(needsBackupReminder(600, 0, 0, now)).toBe(false);
+    expect(needsBackupReminder(3600, 0, 0, now)).toBe(true);
+    expect(needsBackupReminder(9999, now - 3 * day, 0, now)).toBe(false);
+    expect(needsBackupReminder(9999, now - 15 * day, 0, now)).toBe(true);
+    expect(needsBackupReminder(9999, now - 15 * day, now + day, now)).toBe(false);
+  });
+});

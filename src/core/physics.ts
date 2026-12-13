@@ -1,4 +1,5 @@
 // Ball physics: gravity + quadratic drag + Magnus lift approximation.
+import { CALM, type Env } from './weather';
 import { type StadiumSpec, fenceDistance, horizDist, sprayAngle, type Vec3 } from './field';
 import type { Hand, PitchType } from './types';
 import { Rng, clamp } from './rng';
@@ -26,7 +27,9 @@ export interface FlightResult {
 
 export const SAMPLE_DT = 1 / 60;
 
-function deriv(v: Vec3, spin: Vec3, extra: Vec3) {
+function deriv(vg: Vec3, spin: Vec3, extra: Vec3, wind?: { x: number; z: number }) {
+  // aerodynamic forces act on the velocity relative to the air
+  const v = wind ? { x: vg.x - wind.x, y: vg.y, z: vg.z - wind.z } : vg;
   const sp = Math.hypot(v.x, v.y, v.z);
   // drag
   let ax = -DRAG_K * sp * v.x;
@@ -49,7 +52,9 @@ export function simulateBattedBall(
   spin: Vec3,
   stadium: StadiumSpec,
   maxT = 14,
+  env: Env = CALM,
 ): FlightResult {
+  const wind = env.wind.x || env.wind.z ? env.wind : undefined;
   const dt = 1 / 240;
   const p = { ...start };
   const v = { ...vel };
@@ -68,7 +73,7 @@ export function simulateBattedBall(
   const zero = { x: 0, y: 0, z: 0 };
   while (t < maxT) {
     if (!onGround) {
-      const a = deriv(v, s, zero);
+      const a = deriv(v, s, zero, wind);
       v.x += a.ax * dt; v.y += a.ay * dt; v.z += a.az * dt;
       p.x += v.x * dt; p.y += v.y * dt; p.z += v.z * dt;
       // spin decays slowly
@@ -80,7 +85,7 @@ export function simulateBattedBall(
         bounces++;
         // bounce
         const grass = horizDist(p) > 38;
-        const e = grass ? 0.42 : 0.5;
+        const e = (grass ? 0.42 : 0.5) * (env.wet ? 0.85 : 1); // wet ground: deader bounces
         v.y = -v.y * e;
         const fr = grass ? 0.72 : 0.8;
         v.x *= fr; v.z *= fr;
@@ -91,7 +96,7 @@ export function simulateBattedBall(
       // rolling with friction
       const hs = Math.hypot(v.x, v.z);
       const grass = horizDist(p) > 38;
-      const decel = grass ? 5.2 : 3.6;
+      const decel = (grass ? 5.2 : 3.6) * (env.wet ? 1.2 : 1);
       if (hs < 0.15) { v.x = v.z = 0; }
       else {
         const nhs = Math.max(0, hs - decel * dt);
@@ -114,7 +119,7 @@ export function simulateBattedBall(
           let tt = t;
           const pp = { ...p }; const vv = { ...v };
           while (pp.y > 0 && tt < t + 3) {
-            const a = deriv(vv, s, zero);
+            const a = deriv(vv, s, zero, wind);
             vv.x += a.ax * dt; vv.y += a.ay * dt; vv.z += a.az * dt;
             pp.x += vv.x * dt; pp.y += vv.y * dt; pp.z += vv.z * dt;
             tt += dt;

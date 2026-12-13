@@ -8,6 +8,7 @@ import {
 } from './field';
 import { type FlightResult, type Sample, positionAt, simulateBattedBall } from './physics';
 import { Rng, clamp } from './rng';
+import type { Env } from './weather';
 import type { FieldPos, Player } from './types';
 
 export type AnimName =
@@ -75,6 +76,7 @@ export interface PlayInput {
   runnersGoing?: boolean; // steal / hit-and-run head start
   deciders?: PlayDeciders;
   aggression?: number; // CPU running aggression 0..1
+  env?: Env; // wind / wet field
 }
 
 // ---------- tunables ----------
@@ -117,7 +119,7 @@ interface RunnerState {
 
 export async function resolvePlay(inp: PlayInput): Promise<PlayOutcome> {
   const { contact, rng, stadium } = inp;
-  const flight = inp.flight ?? simulateBattedBall(contact.start, contact.velocity, contact.spin, stadium);
+  const flight = inp.flight ?? simulateBattedBall(contact.start, contact.velocity, contact.spin, stadium, 14, inp.env);
   const tl: Timeline = { duration: 0, ball: [], actors: [], events: [{ t: 0, type: 'contact' }] };
   const def = new Map<FieldPos, Defender>(inp.defense.map((d) => [d.pos, d]));
   const hitType: HitType = inp.bunt ? 'BU' : contact.la < 8 ? 'GB' : contact.la < 22 ? 'LD' : contact.la < 50 ? 'FB' : 'PU';

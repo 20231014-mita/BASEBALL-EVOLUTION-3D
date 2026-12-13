@@ -10,6 +10,7 @@ import { type PlayDeciders, type PlayOutcome, resolvePlay } from './play';
 import type { PitchTrajectory } from './physics';
 import { inZone } from './physics';
 import type { Difficulty } from './types';
+import { envOf } from './weather';
 
 export interface HumanOffenseInput extends OffenseTactic { steal?: number | null }
 export interface HumanDefenseInput { ibb?: boolean; pickoff?: number | null }
@@ -259,6 +260,7 @@ export async function playStep(m: Match, pr: Presenter): Promise<StepResult> {
     runnersGoing: !!steal,
     deciders: humanDefManual,
     aggression: 0.5,
+    env: envOf(s.settings),
   });
   await pr.play(m, outcome);
   m.applyPlay(outcome);

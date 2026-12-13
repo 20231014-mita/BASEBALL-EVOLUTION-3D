@@ -249,3 +249,4 @@ button.pd-item { cursor: pointer; padding: 4px 8px; font-size: 12px; }
 .match.lefty .controls .ctl-group:first-child { align-items: flex-end; }
 .keygrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 4px; }
 .dev-badge { margin-left: 8px; color: #241a00; background: var(--gold); padding: 1px 8px; border-radius: 6px; font-size: 11px; }
+.wx { font-size: 10.5px; margin-top: 2px; }

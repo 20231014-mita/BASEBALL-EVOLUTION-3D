@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { BASES, type StadiumSpec, fenceDistance } from '../core/field';
 import type { TimeOfDay } from '../core/types';
+import type { Weather } from '../core/weather';
 import { adBoardTexture, distanceMarker, fieldTexture, grassDetailTexture, makeCanvasTexture, FIELD_CENTER_Z, FIELD_TEX_SIZE } from './textures';
 
 export interface QualityProfile {
@@ -71,28 +72,46 @@ export interface Stadium {
   /** apply a new quality profile without rebuilding (crowd density, big screen, shadow resolution) */
   applyQuality(q: QualityProfile): void;
   crowdCount(): number;
+  /** false for parks without a video screen */
+  hasScreen: boolean;
   scoreboard: { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D; tex: THREE.CanvasTexture };
   screen: { mesh: THREE.Mesh; target: THREE.WebGLRenderTarget; textTex: ReturnType<typeof makeCanvasTexture> };
   sun: THREE.DirectionalLight;
   dispose(): void;
 }
 
-const SKY: Record<TimeOfDay, { top: string; bottom: string; sun: string; sunI: number; hemi: number; fog: string; exposure: number }> = {
+type SkySpec = { top: string; bottom: string; sun: string; sunI: number; hemi: number; fog: string; exposure: number };
+const SKY: Record<TimeOfDay, SkySpec> = {
+  morning: { top: '#4f86d6', bottom: '#ffe0bd', sun: '#ffe6c4', sunI: 2.0, hemi: 0.9, fog: '#e8dccb', exposure: 1.0 },
   day: { top: '#2f6fd1', bottom: '#cfe6ff', sun: '#fff5e0', sunI: 2.6, hemi: 1.0, fog: '#cfe2f7', exposure: 1.0 },
   evening: { top: '#2a2f6b', bottom: '#ff9a5a', sun: '#ffb070', sunI: 1.6, hemi: 0.7, fog: '#c98a6a', exposure: 1.05 },
   night: { top: '#03050d', bottom: '#14203a', sun: '#dfe8ff', sunI: 1.9, hemi: 0.55, fog: '#0b1224', exposure: 1.1 },
 };
 
-export function buildStadium(st: StadiumSpec, time: TimeOfDay, q: QualityProfile, crowdColors: string[]): Stadium {
+/** Sky / light settings for a time of day, dimmed and greyed for cloud or rain. */
+export function skyFor(time: TimeOfDay, weather: Weather, dome = false): SkySpec {
+  if (dome) return { top: '#2a3550', bottom: '#5a6478', sun: '#fffaf0', sunI: 2.2, hemi: 1.15, fog: '#3a4256', exposure: 1.0 };
+  const b = SKY[time] ?? SKY.day;
+  if (weather === 'clear') return b;
+  const grey = (c: string, k: number) => '#' + new THREE.Color(c).lerp(new THREE.Color(time === 'night' ? '#151a22' : '#8d939b'), k).getHexString();
+  const k = weather === 'rain' ? 0.8 : 0.6;
+  return { ...b, top: grey(b.top, k), bottom: grey(b.bottom, k), fog: grey(b.fog, k), sunI: b.sunI * (weather === 'rain' ? 0.35 : 0.5), hemi: b.hemi * 1.1 };
+}
+
+export function buildStadium(st: StadiumSpec, time: TimeOfDay, q: QualityProfile, crowdColors: string[], weather: Weather = 'clear'): Stadium {
   const g = new THREE.Group();
   const disposables: { dispose(): void }[] = [];
   const track = <T extends { dispose(): void }>(x: T) => { disposables.push(x); return x; };
-  const sky = SKY[time];
+  const kind = st.kind ?? (st.dome ? 'dome' : 'pro');
+  const dome = !!st.dome;
+  if (dome) weather = 'clear';
+  const sky = skyFor(time, weather, dome);
+  const lit = time === 'night' || dome; // stadium lights on
 
   // ---- sky dome ----
   const skyMat = track(new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false,
-    uniforms: { top: { value: new THREE.Color(sky.top) }, bottom: { value: new THREE.Color(sky.bottom) }, night: { value: time === 'night' ? 1 : 0 } },
+    uniforms: { top: { value: new THREE.Color(sky.top) }, bottom: { value: new THREE.Color(sky.bottom) }, night: { value: time === 'night' && weather === 'clear' && !dome ? 1 : 0 } },
     vertexShader: 'varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0);} ',
     fragmentShader: `uniform vec3 top; uniform vec3 bottom; uniform float night; varying vec3 vP;
       float h(vec3 p){ return fract(sin(dot(p, vec3(12.9898,78.233,45.164)))*43758.5453); }
@@ -167,7 +186,10 @@ export function buildStadium(st: StadiumSpec, time: TimeOfDay, q: QualityProfile
   wallGeo.setIndex(wallIdx);
   wallGeo.computeVertexNormals();
   const adTex = track(adBoardTexture());
-  const wall = new THREE.Mesh(wallGeo, track(new THREE.MeshStandardMaterial({ map: adTex, roughness: 0.8, side: THREE.DoubleSide })));
+  const wallMat = kind === 'practice'
+    ? track(new THREE.MeshStandardMaterial({ color: '#2f5a3c', roughness: 0.9, side: THREE.DoubleSide, transparent: true, opacity: 0.85 }))
+    : track(new THREE.MeshStandardMaterial({ map: adTex, roughness: 0.8, side: THREE.DoubleSide }));
+  const wall = new THREE.Mesh(wallGeo, wallMat);
   wall.receiveShadow = true;
   g.add(wall);
   // yellow top line on fair fence
@@ -194,15 +216,17 @@ export function buildStadium(st: StadiumSpec, time: TimeOfDay, q: QualityProfile
   }
 
   // ---- stands ----
-  const depth = 46;
+  const depth = st.standDepth ?? 46;
+  const hasStands = depth > 0;
   const rise = 0.52;
   const standPos: number[] = [];
   const standCol: number[] = [];
   const standIdx: number[] = [];
-  const rows = 12;
+  const rows = Math.max(2, Math.round((12 * depth) / 46));
   const concrete = new THREE.Color('#7b8088');
-  const seatA = new THREE.Color('#1f3b66');
-  const seatB = new THREE.Color('#284a80');
+  // seat colours by park type (high-school parks: bright alps stands; local parks: plain concrete-and-green)
+  const seatA = new THREE.Color(kind === 'highschool' ? '#3f7a3a' : kind === 'local' ? '#5d6b5a' : '#1f3b66');
+  const seatB = new THREE.Color(kind === 'highschool' ? '#4b8a45' : kind === 'local' ? '#6a7766' : '#284a80');
   for (let i = 0; i < bnd.length; i++) {
     const p = bnd[i];
     const base = p.fair ? wallH : 1.2;
@@ -230,7 +254,7 @@ export function buildStadium(st: StadiumSpec, time: TimeOfDay, q: QualityProfile
   standGeo.computeVertexNormals();
   const stands = new THREE.Mesh(standGeo, track(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide })));
   stands.receiveShadow = q.shadows;
-  g.add(stands);
+  if (hasStands) g.add(stands);
   // front wall of stands (fills the gap between fence and first row)
   // roof ring over the upper deck behind home
   const roofPts: number[] = [];
@@ -250,7 +274,33 @@ export function buildStadium(st: StadiumSpec, time: TimeOfDay, q: QualityProfile
   roofGeo.setAttribute('position', new THREE.Float32BufferAttribute(roofPts, 3));
   roofGeo.setIndex(roofIdx);
   roofGeo.computeVertexNormals();
-  g.add(new THREE.Mesh(roofGeo, track(new THREE.MeshStandardMaterial({ color: '#d9dde3', roughness: 0.6, side: THREE.DoubleSide }))));
+  if (kind === 'pro') g.add(new THREE.Mesh(roofGeo, track(new THREE.MeshStandardMaterial({ color: '#d9dde3', roughness: 0.6, side: THREE.DoubleSide }))));
+  // ---- dome roof: a shallow shell over the whole park with ribs and ceiling lights ----
+  if (dome) {
+    const R = 260;
+    const shell = new THREE.Mesh(
+      track(new THREE.SphereGeometry(R, 48, 16, 0, Math.PI * 2, 0, Math.PI / 2)),
+      track(new THREE.MeshStandardMaterial({ color: '#e9edf2', roughness: 0.85, side: THREE.BackSide })),
+    );
+    shell.scale.set(1, 0.32, 1);
+    shell.position.set(0, -6, -55);
+    g.add(shell);
+    const ribMat = track(new THREE.MeshBasicMaterial({ color: '#b9c1cc' }));
+    for (let i = 0; i < 16; i++) {
+      const rib = new THREE.Mesh(track(new THREE.TorusGeometry(R - 1, 0.6, 4, 48, Math.PI)), ribMat);
+      rib.scale.set(1, 0.32, 1);
+      rib.rotation.y = (i / 16) * Math.PI;
+      rib.position.set(0, -6, -55);
+      g.add(rib);
+    }
+    const ringMat = track(new THREE.MeshBasicMaterial({ color: '#fffbe8' }));
+    for (const rr of [70, 120]) {
+      const ring = new THREE.Mesh(track(new THREE.TorusGeometry(rr, 0.9, 4, 64)), ringMat);
+      ring.rotation.x = Math.PI / 2;
+      ring.position.set(0, -6 + 0.32 * Math.sqrt(R * R - rr * rr) - 2, -55);
+      g.add(ring);
+    }
+  }
 
   // ---- crowd (instanced, animated in the vertex shader) ----
   const crowdGeo = track(new THREE.BoxGeometry(0.45, 0.75, 0.35));
@@ -270,13 +320,14 @@ export function buildStadium(st: StadiumSpec, time: TimeOfDay, q: QualityProfile
         transformed.x += sin(uTime*2.0+ph*10.0)*0.03;`);
   };
   // capacity for the highest quality; lower qualities just draw fewer instances (positions are random, so any prefix is spread evenly)
-  const crowdCap = Math.max(q.crowd, QUALITY.ultra.crowd);
+  const fill = hasStands ? Math.min(1.2, st.capacity / 38000) : 0;
+  const crowdCap = Math.max(1, Math.round(Math.max(q.crowd, QUALITY.ultra.crowd) * fill));
   const crowd = new THREE.InstancedMesh(crowdGeo, crowdMat, crowdCap);
   const dummy = new THREE.Object3D();
   const col = new THREE.Color();
   let n = 0;
   const palette = crowdColors.length ? crowdColors : ['#ffffff'];
-  for (let k = 0; k < crowdCap * 4 && n < crowdCap; k++) {
+  for (let k = 0; hasStands && k < crowdCap * 4 && n < crowdCap; k++) {
     const i = Math.floor(Math.random() * (bnd.length - 1));
     const u = Math.random();
     const a = bnd[i];
@@ -301,7 +352,7 @@ export function buildStadium(st: StadiumSpec, time: TimeOfDay, q: QualityProfile
     n++;
   }
   const crowdPlaced = n;
-  crowd.count = Math.min(n, q.crowd);
+  crowd.count = Math.min(n, Math.round(q.crowd * fill));
   crowd.instanceMatrix.needsUpdate = true;
   if (crowd.instanceColor) crowd.instanceColor.needsUpdate = true;
   crowd.frustumCulled = false;
@@ -366,27 +417,29 @@ export function buildStadium(st: StadiumSpec, time: TimeOfDay, q: QualityProfile
   const screen = new THREE.Mesh(track(new THREE.PlaneGeometry(30, 16.9)), screenMat);
   screen.position.set(24, st.fenceHeight + depth * rise + 14, -cfD + 4);
   screen.lookAt(0, 8, 0);
-  g.add(screen);
+  const hasScreen = st.screen !== false;
+  if (hasScreen) g.add(screen);
   const scFrame = new THREE.Mesh(track(new THREE.BoxGeometry(32, 19, 1)), dugMat);
   scFrame.position.copy(screen.position);
   scFrame.lookAt(0, 8, 0);
   scFrame.position.addScaledVector(new THREE.Vector3().subVectors(new THREE.Vector3(0, 8, 0), screen.position).normalize(), -0.6);
-  g.add(scFrame);
+  if (hasScreen) g.add(scFrame);
 
   // ---- light towers ----
   const towerMat = track(new THREE.MeshStandardMaterial({ color: '#5d6570', roughness: 0.6, metalness: 0.4 }));
   const lampMat = track(new THREE.MeshStandardMaterial({ color: '#ffffff', emissive: time === 'night' ? '#fffbe8' : '#888888', emissiveIntensity: time === 'night' ? 2.2 : 0.4 }));
-  const towerAngles = [-70, -40, -12, 12, 40, 70, 160, -160];
+  const towerAngles = dome ? [] : kind === 'pro' ? [-70, -40, -12, 12, 40, 70, 160, -160] : kind === 'highschool' ? [-60, -20, 20, 60, 150, -150] : [-55, 55, 140, -140];
+  const towerH = kind === 'pro' ? 50 : 32;
   for (const a of towerAngles) {
     const phi = (a * Math.PI) / 180;
-    const d = Math.abs(a) > 100 ? 80 : fenceDistance(st, Math.max(-0.78, Math.min(0.78, phi))) + depth + 6;
+    const d = Math.abs(a) > 100 ? (kind === 'pro' ? 80 : 50) : fenceDistance(st, Math.max(-0.78, Math.min(0.78, phi))) + depth + 6;
     const x = Math.sin(phi) * d;
     const z = -Math.cos(phi) * d;
-    const pole = new THREE.Mesh(track(new THREE.CylinderGeometry(0.6, 0.9, 50, 8)), towerMat);
-    pole.position.set(x, 25, z);
+    const pole = new THREE.Mesh(track(new THREE.CylinderGeometry(0.6, 0.9, towerH, 8)), towerMat);
+    pole.position.set(x, towerH / 2, z);
     g.add(pole);
-    const panel = new THREE.Mesh(track(new THREE.BoxGeometry(12, 6, 0.8)), lampMat);
-    panel.position.set(x, 52, z);
+    const panel = new THREE.Mesh(track(new THREE.BoxGeometry(kind === 'pro' ? 12 : 8, kind === 'pro' ? 6 : 4, 0.8)), lampMat);
+    panel.position.set(x, towerH + 2, z);
     panel.lookAt(0, 0, -45);
     g.add(panel);
   }
@@ -395,8 +448,10 @@ export function buildStadium(st: StadiumSpec, time: TimeOfDay, q: QualityProfile
   const hemi = new THREE.HemisphereLight(sky.top, '#3a5a2a', sky.hemi);
   g.add(hemi);
   const sun = new THREE.DirectionalLight(sky.sun, sky.sunI);
-  if (time === 'night') sun.position.set(30, 120, 40);
+  if (dome) sun.position.set(10, 160, -20);
+  else if (time === 'night') sun.position.set(30, 120, 40);
   else if (time === 'evening') sun.position.set(-160, 45, -60);
+  else if (time === 'morning') sun.position.set(150, 55, 20);
   else sun.position.set(-70, 140, 50);
   sun.target.position.set(0, 0, -45);
   sun.castShadow = q.shadows;
@@ -407,25 +462,56 @@ export function buildStadium(st: StadiumSpec, time: TimeOfDay, q: QualityProfile
   sun.shadow.normalBias = 0.03;
   g.add(sun);
   g.add(sun.target);
-  if (time === 'night') {
+  if (lit) {
     const fill = new THREE.DirectionalLight('#cfd8ff', 0.8);
     fill.position.set(-60, 90, -120);
     g.add(fill);
   }
 
+  // ---- rain: streaks falling around the infield/camera area, recycled every frame ----
+  let rain: THREE.LineSegments | null = null;
+  const rainN = weather === 'rain' ? Math.round(q.crowd / 2) + 600 : 0;
+  const rainVel = 22;
+  if (rainN) {
+    const pos = new Float32Array(rainN * 6);
+    for (let i = 0; i < rainN; i++) {
+      const x = (Math.random() - 0.5) * 160;
+      const y = Math.random() * 40;
+      const z = 20 - Math.random() * 150;
+      pos.set([x, y, z, x + 0.05, y + 0.9, z + 0.05], i * 6);
+    }
+    const geo = track(new THREE.BufferGeometry());
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    rain = new THREE.LineSegments(geo, track(new THREE.LineBasicMaterial({ color: '#c8d4e4', transparent: true, opacity: 0.45 })));
+    rain.frustumCulled = false;
+    g.add(rain);
+  }
+
   return {
     group: g,
+    hasScreen,
     scoreboard: sb,
     screen: { mesh: screen, target, textTex: screenText },
     sun,
-    update(t: number) {
+    update(t: number, dt: number) {
       crowdUniforms.uTime.value = t;
+      if (rain) {
+        const a = rain.geometry.getAttribute('position') as THREE.BufferAttribute;
+        const arr = a.array as Float32Array;
+        const dy = rainVel * Math.min(dt, 0.1);
+        for (let i = 0; i < rainN; i++) {
+          const o = i * 6;
+          arr[o + 1] -= dy; arr[o + 4] -= dy;
+          if (arr[o + 1] < 0) { arr[o + 1] += 40; arr[o + 4] += 40; }
+        }
+        a.needsUpdate = true;
+      }
     },
     setExcite(v: number) {
       crowdUniforms.uExcite.value = v;
     },
     applyQuality(nq: QualityProfile) {
-      crowd.count = Math.min(crowdPlaced, nq.crowd);
+      crowd.count = Math.min(crowdPlaced, Math.round(nq.crowd * fill));
       screenMat.map = nq.bigScreen ? target.texture : screenText.tex;
       screenMat.needsUpdate = true;
       if (sun.shadow.mapSize.x !== nq.shadowMapSize) {

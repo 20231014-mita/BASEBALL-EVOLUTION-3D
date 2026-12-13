@@ -258,7 +258,7 @@ export function Drill({ kind, state, difficulty, pitchMix = 'mixed', maxOuts = 1
     audio.unlock();
     audio.startCrowd();
     const v = new MatchView(host.current, {
-      quality: settings.quality, time: m.s.settings.time, stadium: m.s.settings.stadium,
+      quality: settings.quality, time: m.s.settings.time, stadium: m.s.settings.stadium, weather: m.s.settings.weather,
       crowdColors: [m.s.home.colors.secondary, m.s.home.colors.primary, m.s.away.colors.secondary],
     });
     v.pitchSpeed = kind === 'tutorial' ? Math.min(settings.pitchSpeed, 0.6) : settings.pitchSpeed;

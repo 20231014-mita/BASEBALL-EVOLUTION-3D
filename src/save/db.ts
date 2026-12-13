@@ -488,6 +488,8 @@ export interface Settings {
   keys: KeyBindings;
   /** last time the user exported a backup (ms) */
   lastExportAt: number;
+  /** backup reminder on the home screen is hidden until this time */
+  backupSnoozeUntil: number;
   weather: 'auto' | 'clear' | 'cloudy' | 'rain';
   wind: boolean;
 }
@@ -499,7 +501,7 @@ export const DEFAULT_SETTINGS: Settings = {
   quality: 'auto', masterVolume: 0.8, sfxVolume: 0.9, crowdVolume: 0.6, voice: true, difficulty: 3, pitchSpeed: 0.7,
   battingAssist: true, fieldingMode: 'auto', runningMode: 'auto', showLanding: true, skipCutscenes: false, camera: 'catcher',
   vibration: true, lastSlot: 0, tutorialDone: false, touchSwing: 'release', touchSensitivity: 1, leftHanded: false, buttonScale: 1,
-  batMode: 'manual', pitchMode: 'manual', keys: { ...DEFAULT_KEYS }, lastExportAt: 0, weather: 'auto', wind: true,
+  batMode: 'manual', pitchMode: 'manual', keys: { ...DEFAULT_KEYS }, lastExportAt: 0, backupSnoozeUntil: 0, weather: 'auto', wind: true,
 };
 
 /** keep only known keys with valid values (settings live in localStorage and may be stale or tampered) */
@@ -518,7 +520,7 @@ export function sanitizeSettings(raw: unknown): Settings {
   pick('showLanding', bool); pick('skipCutscenes', bool); pick('camera', oneOf('catcher', 'tv')); pick('vibration', bool);
   pick('lastSlot', oneOf(0, 1, 2)); pick('tutorialDone', bool); pick('touchSwing', oneOf('release', 'button'));
   pick('touchSensitivity', range(0.5, 2)); pick('leftHanded', bool); pick('buttonScale', range(0.8, 1.5));
-  pick('batMode', oneOf('manual', 'auto')); pick('pitchMode', oneOf('manual', 'auto')); pick('lastExportAt', range(0, 1e14));
+  pick('batMode', oneOf('manual', 'auto')); pick('pitchMode', oneOf('manual', 'auto')); pick('lastExportAt', range(0, 1e14)); pick('backupSnoozeUntil', range(0, 1e14));
   pick('weather', oneOf('auto', 'clear', 'cloudy', 'rain')); pick('wind', bool);
   if (r.keys && typeof r.keys === 'object') {
     for (const k of Object.keys(DEFAULT_KEYS) as (keyof KeyBindings)[]) {
