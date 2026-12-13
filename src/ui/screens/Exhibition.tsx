@@ -95,9 +95,9 @@ export function ExhibitionScreen({ onBack }: { onBack: () => void }) {
             <label className="row small-t" style={{ marginTop: 8 }}><input type="checkbox" checked={dh} onChange={(e) => setDh(e.target.checked)} /> DH制</label>
             <div className="f" style={{ marginTop: 8 }}>操作</div>
             <div className="row">
-              <button className={`btn small ${control === 'human' ? 'gold' : 'ghost'}`} onClick={() => setControl('human')}>自分でプレー</button>
-              <button className={`btn small ${control === 'manager' ? 'gold' : 'ghost'}`} onClick={() => setControl('manager')}>監督（采配のみ）</button>
-              <button className={`btn small ${control === 'cpu' ? 'gold' : 'ghost'}`} onClick={() => setControl('cpu')}>観戦</button>
+              <button className={`btn small ${control === 'human' ? 'gold' : 'ghost'}`} onClick={() => setControl('human')} data-testid="control-play">自分でプレー</button>
+              <button className={`btn small ${control === 'manager' ? 'gold' : 'ghost'}`} onClick={() => setControl('manager')} data-testid="control-manager">監督（采配のみ）</button>
+              <button className={`btn small ${control === 'cpu' ? 'gold' : 'ghost'}`} onClick={() => setControl('cpu')} data-testid="control-watch">観戦</button>
             </div>
           </div>
         </div>

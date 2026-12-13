@@ -454,6 +454,11 @@ export class MatchView {
     }
     this.step(dt * this.slow);
     this.updateCamera(dt);
+    if (this.frames % 10 === 0) {
+      // distance LOD for player models (zoomed cameras see further at full detail)
+      const lodDist = 55 * (40 / Math.max(10, this.camera.fov));
+      for (const m of this.models.values()) m.setLod(m.root.position.distanceTo(this.camera.position) > lodDist);
+    }
     this.stadium.update(this.time, dt);
     if (this.stadium.screen.target && this.frames % 3 === 0) {
       this.tvCam.position.set(-3, 2.2, -10);

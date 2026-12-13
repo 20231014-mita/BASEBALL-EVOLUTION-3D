@@ -3,7 +3,7 @@ import { createLeague } from '../core/season';
 import { type SaveData, type Settings, emptyRecords, loadSettings, readSave, saveSettings, writeSave, SAVE_VERSION, requestPersistence } from '../save/db';
 import { audio } from '../game/audio';
 
-export type SaveStatus = { state: 'idle' | 'saving' | 'saved' | 'error'; message?: string; at?: number };
+export type SaveStatus = { state: 'idle' | 'pending' | 'saving' | 'saved' | 'error'; message?: string; at?: number };
 
 interface Ctx {
   data: SaveData | null;
@@ -63,7 +63,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
     sessionStart.current = now;
     setStatus({ state: 'saving' });
     const p = writeSave(d).then((r) => {
-      if (r.ok) setStatus({ state: 'saved', at: Date.now() });
+      if (r.ok) setStatus(dirty.current ? { state: 'pending' } : { state: 'saved', at: Date.now() });
       else {
         setStatus({ state: 'error', message: r.error });
         toast(`保存に失敗しました：${r.error}。設定 → データ管理からバックアップを書き出してください。`, 'error');
@@ -85,7 +85,10 @@ export function GameProvider({ children }: { children: ReactNode }) {
     setVersion((v) => v + 1);
     if (timer.current) clearTimeout(timer.current);
     if (opts?.immediate) void saveNow();
-    else timer.current = window.setTimeout(() => void saveNow(), 800);
+    else {
+      setStatus((st) => (st.state === 'error' ? st : { state: 'pending' }));
+      timer.current = window.setTimeout(() => void saveNow(), 600);
+    }
   }, [saveNow]);
 
   const setSettings = useCallback((s: Partial<Settings>) => {
@@ -140,16 +143,17 @@ export function GameProvider({ children }: { children: ReactNode }) {
   // save when the page is hidden or closed
   useEffect(() => {
     const onHide = () => { if (document.hidden && dirty.current) void saveNow(); };
+    const onPageHide = () => { if (dirty.current) void saveNow(); };
     const onUnload = (e: BeforeUnloadEvent) => {
       if (dirty.current) { void saveNow(); e.preventDefault(); }
     };
     document.addEventListener('visibilitychange', onHide);
     window.addEventListener('beforeunload', onUnload);
-    window.addEventListener('pagehide', onHide);
+    window.addEventListener('pagehide', onPageHide);
     return () => {
       document.removeEventListener('visibilitychange', onHide);
       window.removeEventListener('beforeunload', onUnload);
-      window.removeEventListener('pagehide', onHide);
+      window.removeEventListener('pagehide', onPageHide);
     };
   }, [saveNow]);
 

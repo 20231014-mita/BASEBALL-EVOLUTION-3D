@@ -54,6 +54,8 @@ const shadowMat = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: tr
 interface Joint { obj: THREE.Object3D; target: THREE.Euler }
 
 export class PlayerModel {
+  private details: THREE.Object3D[] = [];
+  private lodFar = false;
   root = new THREE.Group();
   body = new THREE.Group(); // allows whole-body tilt (dive / slide)
   hips = new THREE.Group();
@@ -122,6 +124,7 @@ export class PlayerModel {
       front.rotation.y = Math.PI;
       front.scale.setScalar(0.4);
       this.torso.add(front);
+      this.details.push(num, front);
     }
     // head
     this.torso.add(this.head);
@@ -139,6 +142,7 @@ export class PlayerModel {
       beard.position.set(0, 0.05, -0.012);
       beard.scale.set(0.9, 0.5, 0.9);
       this.head.add(beard);
+      this.details.push(beard);
     }
     // cap
     this.cap = new THREE.Group();
@@ -149,6 +153,7 @@ export class PlayerModel {
     brim.position.set(0, 0.1, -0.08);
     brim.rotation.y = Math.PI / 2;
     this.cap.add(brim);
+    this.details.push(brim);
     this.head.add(this.cap);
     // arms
     const mkArm = (sh: THREE.Group, el: THREE.Group, side: number) => {
@@ -166,6 +171,7 @@ export class PlayerModel {
       const hand = new THREE.Mesh(G.hand, skin);
       hand.position.y = -0.36;
       el.add(hand);
+      this.details.push(hand);
       return hand;
     };
     mkArm(this.shL, this.elL, -1);
@@ -185,6 +191,7 @@ export class PlayerModel {
       const sho = new THREE.Mesh(G.shoe, shoe);
       sho.position.set(0, -0.44, -0.05);
       kn.add(sho);
+      this.details.push(sho);
     };
     mkLeg(this.hipL, this.knL, -1);
     mkLeg(this.hipR, this.knR, 1);
@@ -202,6 +209,14 @@ export class PlayerModel {
 
   private gloveHand(): THREE.Group { return this.lefty ? this.elR : this.elL; }
   private throwHand(): THREE.Group { return this.lefty ? this.elL : this.elR; }
+
+  /** Distance LOD: far players drop small parts and stop casting shadows. */
+  setLod(far: boolean) {
+    if (far === this.lodFar) return;
+    this.lodFar = far;
+    for (const d of this.details) d.visible = !far;
+    this.root.traverse((o) => { if ((o as THREE.Mesh).isMesh) o.castShadow = !far; });
+  }
 
   giveGlove(color = '#7a4a22') {
     if (this.glove) return;

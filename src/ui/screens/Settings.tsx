@@ -90,7 +90,7 @@ export function SettingsScreen({ onBack }: { onBack: () => void }) {
         </div>
         <div className="panel" data-testid="data-panel">
           <h2>データ管理</h2>
-          <p className="small-t">保存先：<b>{backend || '確認中…'}</b>（このブラウザ内）　スロット {slot !== null ? slot + 1 : '-'}　状態：<b data-testid="settings-save-state">{status.state === 'saved' ? '保存済み' : status.state === 'saving' ? '保存中' : status.state === 'error' ? `保存失敗：${status.message ?? ''}` : '待機中'}</b>{status.at ? `（${new Date(status.at).toLocaleTimeString('ja-JP')}）` : ''}</p>
+          <p className="small-t">保存先：<b>{backend || '確認中…'}</b>（このブラウザ内）　スロット {slot !== null ? slot + 1 : '-'}　状態：<b data-testid="settings-save-state">{status.state === 'saved' ? '保存済み' : status.state === 'saving' || status.state === 'pending' ? '保存中' : status.state === 'error' ? `保存失敗：${status.message ?? ''}` : '待機中'}</b>{status.at ? `（${new Date(status.at).toLocaleTimeString('ja-JP')}）` : ''}</p>
           {usage && <p className="muted small-t">ストレージ：{usage}{persisted !== null && `　永続化：${persisted ? '有効' : '未許可（ブラウザが容量不足時に消去する可能性があります）'}`}</p>}
           <p className="muted small-t">自動保存：試合終了時・育成時・設定変更時・試合中の各イニング開始時・アプリを閉じる時。ブラウザの履歴/サイトデータを消去すると保存データも消えるため、定期的なバックアップをおすすめします。</p>
           <div className="row">

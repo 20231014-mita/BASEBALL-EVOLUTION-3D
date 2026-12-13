@@ -19,7 +19,7 @@ export function TopBar({ title, onBack, right }: { title: string; onBack?: () =>
 export function SaveIndicator() {
   const { status, data } = useGame();
   if (!data) return null;
-  const label = status.state === 'saving' ? '保存中…' : status.state === 'saved' ? '✓ 保存済み' : status.state === 'error' ? '⚠ 保存失敗' : '自動保存';
+  const label = status.state === 'pending' || status.state === 'saving' ? '保存中…' : status.state === 'saved' ? '✓ 保存済み' : status.state === 'error' ? '⚠ 保存失敗' : '自動保存';
   return <span className={`save-ind ${status.state}`} title={status.message} data-testid="save-indicator">{label}</span>;
 }
 
